@@ -1,0 +1,674 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Cairo", system-ui, -apple-system, sans-serif;
+  --font-display: "Amiri", Georgia, serif;
+
+  --color-forest-950: #0C1A13;
+  --color-forest-900: #11241B;
+  --color-forest-800: #173024;
+  --color-forest-700: #234334;
+  --color-forest-600: #355442;
+  --color-sage-500: #587863;
+  --color-sage-400: #7B9683;
+
+  --color-ivory-50: #FCF1E5;
+  --color-paper-50: #FAF8F4;
+  --color-paper-100: #F2EFE9;
+  --color-paper-200: #E5E0D6;
+  --color-paper-300: #D4CCC0;
+
+  --color-umber-600: #935649;
+  --color-umber-700: #7B4539;
+  --color-gold-500: #B5945B;
+  --color-gold-400: #C8AA76;
+
+  --color-ink-900: #171C19;
+  --color-ink-700: #37413C;
+  --color-ink-500: #526058;
+  --color-ink-400: #717D76;
+}
+
+@layer base {
+  html {
+    direction: rtl;
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    background-color: var(--color-paper-50);
+    color: var(--color-ink-900);
+  }
+
+  body {
+    overflow-x: hidden;
+    font-feature-settings: "kern" 1, "liga" 1;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-forest-600);
+    outline-offset: 2px;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Editorial nav link underline animation */
+.nav-link {
+  position: relative;
+}
+.nav-link::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: -6px;
+  height: 1.5px;
+  background-color: currentColor;
+  transform: scaleX(0);
+  transform-origin: right;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.nav-link:hover::after,
+.nav-link-active::after {
+  transform: scaleX(1);
+}
+
+/* Subtle archival hero surface with gentle ambient light motion */
+.hero-sanctuary {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 70% 60% at 15% 20%, rgba(88, 120, 99, 0.16) 0%, transparent 65%),
+    radial-gradient(ellipse 55% 55% at 85% 85%, rgba(181, 148, 91, 0.08) 0%, transparent 70%),
+    #11241B;
+}
+
+.hero-orb {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  filter: blur(56px);
+  will-change: transform, opacity;
+}
+.hero-orb-1 {
+  top: -18%;
+  left: -8%;
+  width: 22rem;
+  height: 22rem;
+  background: radial-gradient(circle, rgba(123, 150, 131, 0.24) 0%, transparent 70%);
+  animation: orbDriftA 16s ease-in-out infinite alternate;
+}
+.hero-orb-2 {
+  bottom: -22%;
+  right: -6%;
+  width: 26rem;
+  height: 26rem;
+  background: radial-gradient(circle, rgba(200, 170, 118, 0.16) 0%, transparent 70%);
+  animation: orbDriftB 19s ease-in-out infinite alternate;
+}
+.hero-geo-spin {
+  animation: spinVerySlow 68s linear infinite;
+  will-change: transform;
+}
+
+/* Smooth mobile & desktop interaction helpers */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.card-interactive {
+  transition:
+    transform 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 240ms ease;
+}
+@media (hover: hover) {
+  .card-interactive:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 14px 32px -18px rgba(17, 36, 27, 0.22);
+  }
+}
+.card-interactive:active {
+  transform: scale(0.985);
+}
+
+/* Subtle warm shimmer pass on primary CTAs */
+.btn-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+.btn-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 25%,
+    rgba(252, 241, 229, 0.22) 50%,
+    transparent 75%
+  );
+  transform: translateX(120%);
+  transition: transform 650ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+.btn-shimmer:hover::after {
+  transform: translateX(-120%);
+}
+
+/* Smooth page arrival & route transitions */
+@keyframes pageFadeRise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.994);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes portraitReveal {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+@keyframes orbDriftA {
+  0% {
+    transform: translate(0, 0) scale(1);
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate(36px, 26px) scale(1.12);
+    opacity: 1;
+  }
+}
+@keyframes orbDriftB {
+  0% {
+    transform: translate(0, 0) scale(1);
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate(-32px, -22px) scale(1.14);
+    opacity: 0.95;
+  }
+}
+@keyframes spinVerySlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes pulseRing {
+  0% {
+    box-shadow: 0 0 0 0 rgba(252, 241, 229, 0.4);
+  }
+  70% {
+    box-shadow: 0 0 0 14px rgba(252, 241, 229, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(252, 241, 229, 0);
+  }
+}
+@keyframes miniPlayerEnter {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes eqBounce {
+  0%, 100% {
+    height: 4px;
+  }
+  50% {
+    height: 15px;
+  }
+}
+@keyframes drawerSlideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes backdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes navPillPop {
+  from {
+    transform: scaleX(0.35);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+@keyframes swipeInFromLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes swipeInFromRight {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-enter,
+.page-transition {
+  animation: pageFadeRise 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-stagger-1 {
+  animation: pageFadeRise 420ms cubic-bezier(0.16, 1, 0.3, 1) 40ms both;
+}
+.animate-stagger-2 {
+  animation: pageFadeRise 460ms cubic-bezier(0.16, 1, 0.3, 1) 110ms both;
+}
+.animate-stagger-3 {
+  animation: pageFadeRise 500ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+.animate-stagger-4 {
+  animation: pageFadeRise 520ms cubic-bezier(0.16, 1, 0.3, 1) 250ms both;
+}
+.animate-portrait {
+  animation: portraitReveal 580ms cubic-bezier(0.16, 1, 0.3, 1) 100ms both;
+}
+.portrait-float {
+  animation: floatSlow 7s ease-in-out 700ms infinite;
+}
+.pulse-ring {
+  animation: pulseRing 2.6s ease-out infinite;
+}
+.mini-player-enter {
+  animation: miniPlayerEnter 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.eq-bar {
+  width: 3px;
+  border-radius: 9999px;
+  background-color: #C8AA76;
+  animation: eqBounce 0.9s ease-in-out infinite;
+}
+.eq-bar-1 {
+  animation-delay: 0ms;
+}
+.eq-bar-2 {
+  animation-delay: 180ms;
+}
+.eq-bar-3 {
+  animation-delay: 360ms;
+}
+.drawer-enter {
+  animation: drawerSlideDown 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.backdrop-enter {
+  animation: backdropFade 220ms ease both;
+}
+.mobile-nav-indicator {
+  animation: navPillPop 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.swipe-in-left {
+  animation: swipeInFromLeft 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.swipe-in-right {
+  animation: swipeInFromRight 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Scroll-triggered reveal */
+.reveal-base {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 540ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 540ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+.reveal-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Respect user motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .animate-enter,
+  .page-transition,
+  .animate-stagger-1,
+  .animate-stagger-2,
+  .animate-stagger-3,
+  .animate-stagger-4,
+  .animate-portrait,
+  .portrait-float,
+  .hero-orb-1,
+  .hero-orb-2,
+  .hero-geo-spin,
+  .pulse-ring,
+  .mini-player-enter,
+  .eq-bar,
+  .drawer-enter,
+  .backdrop-enter,
+  .mobile-nav-indicator,
+  .swipe-in-left,
+  .swipe-in-right {
+    animation: none !important;
+  }
+  .btn-shimmer::after {
+    display: none !important;
+  }
+  .reveal-base {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .card-interactive,
+  .nav-link::after {
+    transition: none !important;
+  }
+  .card-interactive:hover,
+  .card-interactive:active {
+    transform: none !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* ==========================================================================
+   Dark Mode — Midnight Forest Sanctuary Theme (html.dark)
+   ========================================================================== */
+
+@media (prefers-reduced-motion: no-preference) {
+  html,
+  body,
+  header,
+  nav,
+  aside,
+  footer,
+  main,
+  section,
+  article,
+  input,
+  select,
+  textarea {
+    transition-property: background-color, border-color, color;
+    transition-duration: 240ms;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+html.dark {
+  color-scheme: dark;
+  background-color: #0c1712;
+  color: #f6efe4;
+}
+
+html.dark body {
+  background-color: #0c1712;
+  color: #f6efe4;
+}
+
+/* Seamless transparent logo swap (no backing box in dark mode, zero load flicker) */
+.brand-logo-auto-ivory {
+  display: none;
+}
+html.dark .brand-logo-sage {
+  display: none;
+}
+html.dark .brand-logo-auto-ivory {
+  display: block;
+}
+
+/* Base surfaces */
+html.dark .bg-\[\#FAF8F4\] {
+  background-color: #0c1712;
+}
+html.dark .bg-\[\#FAF8F4\]\/95 {
+  background-color: rgba(18, 33, 26, 0.94);
+}
+html.dark .bg-\[\#FAF8F4\]\/70 {
+  background-color: rgba(23, 43, 34, 0.72);
+}
+html.dark .bg-\[\#FAF8F4\]\/50 {
+  background-color: rgba(23, 43, 34, 0.56);
+}
+html.dark .bg-white {
+  background-color: #12211a;
+}
+html.dark .bg-white\/95 {
+  background-color: rgba(18, 33, 26, 0.95);
+}
+html.dark .bg-\[\#F2EFE9\] {
+  background-color: #172b22;
+}
+html.dark .bg-\[\#EAE5DC\] {
+  background-color: #1f372c;
+}
+html.dark .bg-\[\#EAE5DC\]\/70 {
+  background-color: rgba(31, 55, 44, 0.7);
+}
+html.dark .bg-\[\#D4CCC0\] {
+  background-color: #2e4a3c;
+}
+html.dark .bg-\[\#E5E0D6\] {
+  background-color: #243b30;
+}
+
+/* Subtle tinted accents */
+html.dark .bg-\[\#355442\]\/5 {
+  background-color: rgba(142, 176, 152, 0.08);
+}
+html.dark .bg-\[\#355442\]\/10 {
+  background-color: rgba(142, 176, 152, 0.14);
+}
+html.dark .bg-\[\#355442\]\/15 {
+  background-color: rgba(142, 176, 152, 0.2);
+}
+html.dark .bg-\[\#935649\]\/5 {
+  background-color: rgba(214, 152, 136, 0.09);
+}
+html.dark .bg-\[\#935649\]\/10 {
+  background-color: rgba(214, 152, 136, 0.15);
+}
+html.dark .bg-\[\#B5945B\]\/10 {
+  background-color: rgba(200, 170, 118, 0.14);
+}
+
+/* Borders & dividers */
+html.dark .border-\[\#E5E0D6\],
+html.dark .border-\[\#E5E0D6\]\/90 {
+  border-color: #243b30;
+}
+html.dark .border-\[\#D4CCC0\],
+html.dark .border-\[\#C9C0B0\] {
+  border-color: #2e4a3c;
+}
+html.dark .border-\[\#FAF8F4\] {
+  border-color: #12211a;
+}
+html.dark .divide-\[\#E5E0D6\] > :not(:last-child) {
+  border-color: #243b30;
+}
+html.dark .ring-\[\#E5E0D6\] {
+  --tw-ring-color: #243b30;
+}
+html.dark .border-\[\#355442\]\/25,
+html.dark .border-\[\#355442\]\/30,
+html.dark .border-\[\#355442\]\/45,
+html.dark .border-\[\#234334\]\/20 {
+  border-color: rgba(142, 176, 152, 0.28);
+}
+
+/* Typography */
+html.dark .text-\[\#11241B\],
+html.dark .text-\[\#171C19\] {
+  color: #f6efe4;
+}
+html.dark .text-\[\#37413C\] {
+  color: #d2dcd5;
+}
+html.dark .text-\[\#526058\] {
+  color: #b0bfb5;
+}
+html.dark .text-\[\#717D76\] {
+  color: #8a9b90;
+}
+html.dark .text-\[\#355442\],
+html.dark .text-\[\#234334\],
+html.dark .text-\[\#587863\] {
+  color: #8eb098;
+}
+html.dark .text-\[\#935649\],
+html.dark .text-\[\#7B4539\] {
+  color: #d69888;
+}
+html.dark .text-\[\#7A5B21\] {
+  color: #d9be8a;
+}
+
+/* Protect dark ink on intentionally light cream CTAs & badges */
+html.dark .bg-\[\#FCF1E5\],
+html.dark .bg-\[\#FCF1E5\] *,
+html.dark .bg-\[\#F2E3D1\],
+html.dark .bg-\[\#F2E3D1\] * {
+  color: #11241b;
+}
+html.dark .bg-\[\#FCF1E5\]:hover {
+  background-color: #f2e3d1;
+}
+
+/* Keep intentionally dark buttons, active nav pills & search FAB visibly elevated */
+html.dark .bg-\[\#11241B\] {
+  background-color: #1e3b2e;
+  border-color: #2f5544;
+}
+html.dark .bg-\[\#11241B\].text-\[\#FCF1E5\],
+html.dark .bg-\[\#11241B\] .text-\[\#FCF1E5\] {
+  color: #fcf1e5;
+}
+html.dark .hover\:bg-\[\#173024\]:hover {
+  background-color: #264a3a;
+}
+
+/* Keep hero sanctuary, footer & mini-player slightly deeper than card canvas */
+html.dark .hero-sanctuary {
+  background: radial-gradient(ellipse 80% 70% at 15% 15%, rgba(200, 170, 118, 0.14), transparent 60%),
+    radial-gradient(ellipse 70% 60% at 85% 90%, rgba(53, 84, 66, 0.25), transparent 62%),
+    linear-gradient(155deg, #09150f 0%, #0e2017 55%, #12281e 100%);
+  border-color: #1e352a;
+}
+html.dark footer {
+  background-color: #09140f;
+  border-color: #1e352a;
+}
+html.dark header {
+  background-color: rgba(12, 23, 18, 0.92);
+  border-color: #243b30;
+}
+html.dark aside {
+  border-color: #243b30;
+}
+
+/* Subtle dark-mode elevation for portrait card caption & modals */
+html.dark figcaption.bg-\[\#FAF8F4\] {
+  background-color: #12211a;
+}
+html.dark .shadow-2xl,
+html.dark .shadow-xl {
+  --tw-shadow-color: rgba(0, 0, 0, 0.45);
+}
+
+/* Form controls */
+html.dark input:not([type='checkbox']):not([type='radio']),
+html.dark select,
+html.dark textarea {
+  background-color: #172b22;
+  border-color: #2e4a3c;
+  color: #f6efe4;
+}
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #8a9b90;
+}
+html.dark input:focus,
+html.dark select:focus,
+html.dark textarea:focus {
+  border-color: #c8aa76;
+}
+
+/* Hover states */
+html.dark .hover\:bg-\[\#FAF8F4\]:hover,
+html.dark .hover\:bg-\[\#F2EFE9\]:hover {
+  background-color: #1b3227;
+}
+html.dark .hover\:bg-\[\#EAE5DC\]\/70:hover,
+html.dark .hover\:bg-\[\#EAE5DC\]:hover {
+  background-color: rgba(36, 59, 48, 0.72);
+}
+html.dark .hover\:text-\[\#11241B\]:hover {
+  color: #f6efe4;
+}
+html.dark .hover\:text-\[\#355442\]:hover {
+  color: #a9c6b2;
+}
+html.dark .hover\:border-\[\#355442\]:hover {
+  border-color: #587863;
+}
+html.dark .hover\:border-\[\#C9C0B0\]:hover {
+  border-color: #3f6050;
+}
+
+/* Subtle dark-mode scrollbar */
+html.dark {
+  scrollbar-color: #2e4a3c #0c1712;
+}
+html.dark .nav-link::after {
+  background-color: #c8aa76;
+}
+

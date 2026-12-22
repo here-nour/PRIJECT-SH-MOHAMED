@@ -1,0 +1,6 @@
+{
+  "name": "منصة الشيخ محمد حامد جازية",
+  "description": "المنصة العلمية الرسمية لتنظيم ونشر الدروس والمحاضرات وخطب الجمعة والسلاسل العلمية للشيخ محمد حامد جازية — القرآن والسنة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

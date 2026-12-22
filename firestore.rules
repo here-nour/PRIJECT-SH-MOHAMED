@@ -1,0 +1,368 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0 / Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Hardened Helpers (Phase 3)
+    // ------------------------------------------------------------------
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Primary authorized administrator email.
+    // Replace this email with Sheikh Mohamed Hamed Gazia's official Google account
+    // before launching broadly, or authorize additional UIDs in /admins/{uid}.
+    function isPrimaryAdminEmail() {
+      return isVerifiedEmail() && request.auth.token.email == 'nourelsayed01011943391@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail() && (
+        isPrimaryAdminEmail() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isHttpUrl(val, maxLen) {
+      return val is string && val.size() >= 8 && val.size() <= maxLen && val.matches('^https?://.+');
+    }
+
+    function isOptionalHttpUrl(val, maxLen) {
+      return val is string && (val.size() == 0 || (val.size() >= 8 && val.size() <= maxLen && val.matches('^https?://.+')));
+    }
+
+    // ------------------------------------------------------------------
+    // Validation Blueprints (Pillar 2 — Anti-Update-Gap)
+    // ------------------------------------------------------------------
+
+    function isValidVideo(data) {
+      let requiredKeys = [
+        'title', 'slug', 'description', 'keywords',
+        'youtubeUrl', 'youtubeVideoId', 'thumbnailUrl',
+        'category', 'seriesId', 'episodeOrder', 'publicationDate',
+        'status', 'featured', 'searchTokens',
+        'authorId', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(requiredKeys)
+        && data.keys().hasOnly(requiredKeys)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 180
+        && data.description is string && data.description.size() <= 4000
+        && data.keywords is string && data.keywords.size() <= 500
+        && isHttpUrl(data.youtubeUrl, 500)
+        && data.youtubeVideoId is string && data.youtubeVideoId.size() == 11 && data.youtubeVideoId.matches('^[a-zA-Z0-9_\\-]{11}$')
+        && isHttpUrl(data.thumbnailUrl, 600)
+        && data.category in ['lesson', 'lecture', 'sermon']
+        && data.seriesId is string && data.seriesId.size() <= 128 && (data.seriesId == '' || isValidId(data.seriesId))
+        && data.episodeOrder is number && data.episodeOrder >= 0 && data.episodeOrder <= 10000
+        && data.publicationDate is string && data.publicationDate.size() == 10 && data.publicationDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.status in ['published', 'draft']
+        && data.featured is bool
+        && data.searchTokens is list && data.searchTokens.size() <= 40
+        && (data.searchTokens.size() == 0 || (data.searchTokens[0] is string && data.searchTokens[0].size() <= 80))
+        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSeries(data) {
+      let requiredKeys = [
+        'title', 'slug', 'description', 'coverUrl',
+        'category', 'status', 'featured', 'order',
+        'authorId', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(requiredKeys)
+        && data.keys().hasOnly(requiredKeys)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 180
+        && data.description is string && data.description.size() <= 4000
+        && isOptionalHttpUrl(data.coverUrl, 600)
+        && data.category in ['lesson', 'lecture', 'sermon', 'series']
+        && data.status in ['published', 'draft']
+        && data.featured is bool
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteSettings(data) {
+      let requiredKeys = [
+        'siteName', 'brandTagline', 'sheikhName', 'heroSubtitle',
+        'platformIntroTitle', 'platformIntroBody', 'biographyText',
+        'featuredVideoId', 'facebookUrl', 'instagramUrl', 'telegramUrl',
+        'whatsappUrl', 'youtubeUrl', 'tiktokUrl', 'footerNote', 'updatedBy', 'updatedAt'
+      ];
+      return data.keys().hasAll(requiredKeys)
+        && data.keys().hasOnly(requiredKeys)
+        && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 120
+        && data.brandTagline is string && data.brandTagline.size() <= 120
+        && data.sheikhName is string && data.sheikhName.size() >= 1 && data.sheikhName.size() <= 120
+        && data.heroSubtitle is string && data.heroSubtitle.size() <= 400
+        && data.platformIntroTitle is string && data.platformIntroTitle.size() <= 160
+        && data.platformIntroBody is string && data.platformIntroBody.size() <= 3000
+        && data.biographyText is string && data.biographyText.size() <= 4000
+        && data.featuredVideoId is string && data.featuredVideoId.size() <= 128 && (data.featuredVideoId == '' || isValidId(data.featuredVideoId))
+        && isOptionalHttpUrl(data.facebookUrl, 400)
+        && isOptionalHttpUrl(data.instagramUrl, 400)
+        && isOptionalHttpUrl(data.telegramUrl, 400)
+        && isOptionalHttpUrl(data.whatsappUrl, 400)
+        && isOptionalHttpUrl(data.youtubeUrl, 400)
+        && isOptionalHttpUrl(data.tiktokUrl, 400)
+        && data.footerNote is string && data.footerNote.size() <= 400
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      let requiredKeys = ['email', 'displayName', 'addedBy', 'createdAt'];
+      return data.keys().hasAll(requiredKeys)
+        && data.keys().hasOnly(requiredKeys)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidQuestion(data) {
+      let requiredKeys = [
+        'askerName', 'contact', 'category', 'questionText',
+        'status', 'answerText', 'publishedAnswerId',
+        'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(requiredKeys)
+        && data.keys().hasOnly(requiredKeys)
+        && data.askerName is string && data.askerName.size() <= 100
+        && data.contact is string && data.contact.size() <= 200
+        && data.category in ['general', 'aqeedah', 'fiqh', 'quran', 'hadith', 'family', 'ethics']
+        && data.questionText is string && data.questionText.size() >= 10 && data.questionText.size() <= 2000
+        && data.status in ['pending', 'answered', 'archived']
+        && data.answerText is string && data.answerText.size() <= 4000
+        && data.publishedAnswerId is string && data.publishedAnswerId.size() <= 128 && (data.publishedAnswerId == '' || isValidId(data.publishedAnswerId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublishedAnswer(data) {
+      let requiredKeys = [
+        'askerName', 'category', 'questionText', 'answerText',
+        'authorId', 'publishedAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(requiredKeys)
+        && data.keys().hasOnly(requiredKeys)
+        && data.askerName is string && data.askerName.size() <= 100
+        && data.category in ['general', 'aqeedah', 'fiqh', 'quran', 'hadith', 'family', 'ethics']
+        && data.questionText is string && data.questionText.size() >= 10 && data.questionText.size() <= 2000
+        && data.answerText is string && data.answerText.size() >= 1 && data.answerText.size() <= 4000
+        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
+        && data.publishedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Videos Collection
+    // ------------------------------------------------------------------
+    match /videos/{videoId} {
+      allow get: if isValidId(videoId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(videoId)
+        && isValidVideo(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && (incoming().seriesId == '' || exists(/databases/$(database)/documents/series/$(incoming().seriesId)));
+
+      allow update: if isSignedIn()
+        && isValidVideo(incoming())
+        && isValidId(videoId)
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'slug', 'description', 'keywords',
+          'youtubeUrl', 'youtubeVideoId', 'thumbnailUrl',
+          'category', 'seriesId', 'episodeOrder', 'publicationDate',
+          'status', 'featured', 'searchTokens', 'updatedAt'
+        ])
+        && isAdmin()
+        && (incoming().seriesId == '' || exists(/databases/$(database)/documents/series/$(incoming().seriesId)));
+
+      allow delete: if isSignedIn()
+        && isValidId(videoId)
+        && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Educational Series Collection
+    // ------------------------------------------------------------------
+    match /series/{seriesId} {
+      allow get: if isValidId(seriesId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(seriesId)
+        && isValidSeries(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidSeries(incoming())
+        && isValidId(seriesId)
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'slug', 'description', 'coverUrl',
+          'category', 'status', 'featured', 'order', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isSignedIn()
+        && isValidId(seriesId)
+        && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Site Settings Collection (single doc: /siteSettings/platform)
+    // ------------------------------------------------------------------
+    match /siteSettings/{settingId} {
+      allow get: if settingId == 'platform';
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && settingId == 'platform'
+        && isValidSiteSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidSiteSettings(incoming())
+        && settingId == 'platform'
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'siteName', 'brandTagline', 'sheikhName', 'heroSubtitle',
+          'platformIntroTitle', 'platformIntroBody', 'biographyText',
+          'featuredVideoId', 'facebookUrl', 'instagramUrl', 'telegramUrl',
+          'whatsappUrl', 'youtubeUrl', 'tiktokUrl', 'footerNote', 'updatedBy', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Authorized Admins Collection (Strictly PII-isolated)
+    // ------------------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (
+        (isVerifiedEmail() && request.auth.uid == adminUid) || isAdmin()
+      );
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(adminUid)
+        && isValidAdminRecord(incoming())
+        && incoming().addedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin();
+
+      allow update: if false;
+
+      allow delete: if isSignedIn()
+        && isValidId(adminUid)
+        && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Visitor Questions Inbox (Strictly PII-isolated from public reads)
+    // Public visitors may only create valid 'pending' questions.
+    // ------------------------------------------------------------------
+    match /questions/{questionId} {
+      allow get: if isValidId(questionId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(questionId)
+        && isValidQuestion(incoming())
+        && incoming().status == 'pending'
+        && incoming().answerText == ''
+        && incoming().publishedAnswerId == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(questionId)
+        && isValidQuestion(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'answerText', 'publishedAnswerId', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isSignedIn()
+        && isValidId(questionId)
+        && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Published Answers (Zero PII — publicly readable approved Q&As)
+    // ------------------------------------------------------------------
+    match /publishedAnswers/{answerId} {
+      allow get: if isValidId(answerId);
+      allow list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(answerId)
+        && isValidPublishedAnswer(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().publishedAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidId(answerId)
+        && isValidPublishedAnswer(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().publishedAt == existing().publishedAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'askerName', 'category', 'questionText', 'answerText', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isSignedIn()
+        && isValidId(answerId)
+        && isAdmin();
+    }
+  }
+}
