@@ -137,7 +137,7 @@ async function commitIncrement(
     await updateBatch.commit();
   } catch (error) {
     const code = (error as { code?: string })?.code;
-    if (code === 'not-found') {
+    if (code === 'not-found' || code === 'permission-denied') {
       try {
         const createBatch = writeBatch(db);
         createBatch.set(
