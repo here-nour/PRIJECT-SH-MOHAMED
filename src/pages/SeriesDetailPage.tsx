@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowRight, Play } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, Play, RefreshCw } from 'lucide-react';
 import { useSettings } from '../context/SettingsContext';
 import { useSeoMeta } from '../hooks/useSeoMeta';
+import { useWatchedVideos } from '../hooks/useWatchedVideos';
 import { SITE_URL, buildCanonicalUrl } from '../config/seo';
 import { fetchSeriesDetailPublic } from '../services/contentService';
 import type { SeriesRecord, VideoRecord } from '../types/content';
 import { SERIES_CATEGORY_LABELS, formatArabicDate } from '../lib/text';
 import { BrandLogo } from '../components/BrandLogo';
 import { EmptyState } from '../components/EmptyState';
+import { FavoriteButton } from '../components/FavoriteButton';
 
 interface SeriesDetailPageProps {
   seriesIdOverride?: string;
@@ -34,10 +36,14 @@ export function SeriesDetailPage({
   const { id: routeId } = useParams<{ id: string }>();
   const id = seriesIdOverride ?? routeId;
   const { settings } = useSettings();
+  const { isWatched } = useWatchedVideos();
   const [series, setSeries] = useState<SeriesRecord | null>(null);
   const [episodes, setEpisodes] = useState<VideoRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
   const [coverFailed, setCoverFailed] = useState(false);
+  const lastLoadedAtRef = useRef(0);
 
   const canonicalPath = canonicalPathOverride ?? (id ? `/series/${id}` : '/series');
   const resolvedDescription =
@@ -91,33 +97,66 @@ export function SeriesDetailPage({
     };
   }, [series, episodes, canonicalPath, resolvedDescription, seoTitle, settings.siteName]);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setCoverFailed(false);
-
-    async function load() {
+  const loadSeries = useCallback(
+    async (opts?: { forceRefresh?: boolean; silent?: boolean }) => {
       if (!id) {
         setLoading(false);
         return;
       }
+      const forceRefresh = Boolean(opts?.forceRefresh);
+      const silent = Boolean(opts?.silent);
+      if (forceRefresh) {
+        setRefreshing(true);
+        setRefreshNotice(null);
+      } else if (!silent) {
+        setLoading(true);
+        setCoverFailed(false);
+      }
+
       try {
-        const { series: ser, episodes: eps } = await fetchSeriesDetailPublic(id);
-        if (!active) return;
+        const { series: ser, episodes: eps, refreshLimited } = await fetchSeriesDetailPublic(id, {
+          forceRefresh,
+        });
         setSeries(ser);
         setEpisodes(ser ? eps : []);
+        lastLoadedAtRef.current = Date.now();
+        if (refreshLimited) {
+          setRefreshNotice('تم عرض آخر تحديث محفوظ؛ يمكنك التحديث مجددًا بعد قليل.');
+        }
       } catch {
-        if (!active) return;
-        setSeries(null);
+        if (!silent) setSeries(null);
       } finally {
-        if (active) setLoading(false);
+        if (!silent) setLoading(false);
+        setRefreshing(false);
       }
-    }
-    void load();
-    return () => {
-      active = false;
+    },
+    [id],
+  );
+
+  useEffect(() => {
+    void loadSeries();
+  }, [loadSeries]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadSeries({ silent: true });
+      }
+    }, 10 * 60 * 1000);
+    const onVisibility = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        Date.now() - lastLoadedAtRef.current > 5 * 60 * 1000
+      ) {
+        void loadSeries({ silent: true });
+      }
     };
-  }, [id]);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [loadSeries]);
 
   if (loading) {
     return (
@@ -147,6 +186,9 @@ export function SeriesDetailPage({
   }
 
   const showCover = Boolean(series.coverUrl) && !coverFailed;
+  const completedCount = episodes.filter((ep) => isWatched(ep.youtubeVideoId)).length;
+  const completedPercent =
+    episodes.length > 0 ? Math.round((completedCount / episodes.length) * 100) : 0;
 
   return (
     <div>
@@ -207,17 +249,23 @@ export function SeriesDetailPage({
                 </p>
               )}
 
-              {episodes.length > 0 && (
-                <div className="mt-6 sm:mt-7">
+              <div className="mt-6 flex flex-wrap items-center gap-3 sm:mt-7">
+                {episodes.length > 0 && (
                   <Link
                     to={`/video/${episodes[0].id}`}
-                    className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#FCF1E5] px-6 text-sm font-bold text-[#11241B] transition-all duration-200 hover:bg-[#F2E3D1] active:scale-[0.98] sm:w-auto"
+                    className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#FCF1E5] px-6 text-sm font-bold text-[#11241B] transition-all duration-200 hover:bg-[#F2E3D1] active:scale-[0.98] sm:flex-initial"
                   >
                     <Play className="h-4 w-4 fill-current" />
                     <span>{startLabel}</span>
                   </Link>
-                </div>
-              )}
+                )}
+                <FavoriteButton
+                  kind="series"
+                  itemId={series.id}
+                  variant="overlay"
+                  className="h-11 w-11 shrink-0"
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -225,53 +273,114 @@ export function SeriesDetailPage({
 
       {/* Ordered Episode List */}
       <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8 lg:py-16">
-        <h2 className="border-b border-[#E5E0D6] pb-4 font-display text-2xl font-bold text-[#11241B] sm:text-3xl">
-          {listHeading}
-        </h2>
+        <div className="border-b border-[#E5E0D6] pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-display text-2xl font-bold text-[#11241B] sm:text-3xl">
+              {listHeading}
+            </h2>
+            <div className="flex flex-wrap items-center gap-3">
+              {completedCount > 0 && (
+                <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#355442] tabular-nums">
+                  <CheckCircle2 className="h-4 w-4 text-[#587863]" />
+                  <span>
+                    تم سماع {completedCount} من {episodes.length} ({completedPercent}%)
+                  </span>
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => void loadSeries({ forceRefresh: true })}
+                disabled={refreshing}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#D4CCC0] bg-white px-3 text-xs font-bold text-[#11241B] transition-colors hover:border-[#355442] disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 text-[#355442] ${refreshing ? 'animate-spin' : ''}`} />
+                <span>{refreshing ? 'جارٍ التحديث...' : 'تحديث'}</span>
+              </button>
+            </div>
+          </div>
+          {refreshNotice && (
+            <p className="mt-3 rounded-xl border border-[#C8AA76]/50 bg-[#FDF6E7] px-4 py-2 text-xs font-medium text-[#6E4F16]">
+              {refreshNotice}
+            </p>
+          )}
+          {completedCount > 0 && (
+            <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#F2EFE9]">
+              <div
+                className="h-full rounded-full bg-[#355442] transition-all duration-300"
+                style={{ width: `${completedPercent}%` }}
+              />
+            </div>
+          )}
+        </div>
 
         {episodes.length > 0 ? (
           <ol className="mt-6 divide-y divide-[#E5E0D6] overflow-hidden rounded-xl border border-[#E5E0D6] bg-white">
-            {episodes.map((ep, idx) => (
-              <li key={ep.id}>
-                <Link
-                  to={`/video/${ep.id}`}
-                  className="group flex flex-col gap-3.5 p-4 transition-all duration-200 hover:bg-[#FAF8F4] active:scale-[0.99] active:bg-[#F2EFE9] sm:flex-row sm:items-center sm:gap-4 sm:p-5"
-                >
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#F2EFE9] text-sm font-bold text-[#11241B] tabular-nums transition-colors group-hover:bg-[#11241B] group-hover:text-[#FCF1E5]">
-                    {ep.episodeOrder > 0 ? ep.episodeOrder : idx + 1}
-                  </span>
+            {episodes.map((ep, idx) => {
+              const watched = isWatched(ep.youtubeVideoId);
+              return (
+                <li key={ep.id}>
+                  <Link
+                    to={`/video/${ep.id}`}
+                    className={`group flex flex-col gap-3.5 p-4 transition-all duration-200 hover:bg-[#FAF8F4] active:scale-[0.99] active:bg-[#F2EFE9] sm:flex-row sm:items-center sm:gap-4 sm:p-5 ${
+                      watched ? 'bg-[#355442]/5' : ''
+                    }`}
+                  >
+                    <span
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-sm font-bold tabular-nums transition-colors ${
+                        watched
+                          ? 'bg-[#355442] text-[#FCF1E5]'
+                          : 'bg-[#F2EFE9] text-[#11241B] group-hover:bg-[#11241B] group-hover:text-[#FCF1E5]'
+                      }`}
+                      title={watched ? 'تم الاستماع' : undefined}
+                    >
+                      {watched ? (
+                        <Check className="h-4 w-4" />
+                      ) : ep.episodeOrder > 0 ? (
+                        ep.episodeOrder
+                      ) : (
+                        idx + 1
+                      )}
+                    </span>
 
-                  <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-md bg-[#11241B] sm:w-40">
-                    <img
-                      src={ep.thumbnailUrl}
-                      alt={ep.title}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
+                    <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-md bg-[#11241B] sm:w-40">
+                      <img
+                        src={ep.thumbnailUrl}
+                        alt={ep.title}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
 
-                  <div className="min-w-0 flex-1">
-                    <h3 className="text-base font-bold text-[#171C19] transition-colors group-hover:text-[#234334]">
-                      {ep.title}
-                    </h3>
-                    {ep.description && (
-                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#526058]">
-                        {ep.description}
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-base font-bold text-[#171C19] transition-colors group-hover:text-[#234334]">
+                        {ep.title}
+                      </h3>
+                      {ep.description && (
+                        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#526058]">
+                          {ep.description}
+                        </p>
+                      )}
+                      <p className="mt-2 text-xs text-[#717D76] tabular-nums">
+                        {formatArabicDate(ep.publicationDate)}
                       </p>
-                    )}
-                    <p className="mt-2 text-xs text-[#717D76] tabular-nums">
-                      {formatArabicDate(ep.publicationDate)}
-                    </p>
-                  </div>
+                    </div>
 
-                  <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-[#234334] sm:self-center">
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                    <span>مشاهدة</span>
-                  </span>
-                </Link>
-              </li>
-            ))}
+                    {watched ? (
+                      <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-bold text-[#355442] sm:self-center">
+                        <CheckCircle2 className="h-4 w-4" />
+                        <span>تم الاستماع</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-[#234334] sm:self-center">
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        <span>مشاهدة</span>
+                      </span>
+                    )}
+                  </Link>
+                </li>
+              );
+            })}
           </ol>
         ) : (
           <div className="mt-8">

@@ -1,5 +1,4 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
 
 interface Props {
   children: ReactNode;
@@ -23,7 +22,7 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-[#FAF8F4] px-6 text-center text-[#171C19]">
+        <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-[#FAF8F4] px-6 text-center text-[#171C19]">
           <h1 className="font-display text-3xl font-bold text-[#11241B]">حدث خطأ غير متوقع</h1>
           <p className="mt-3 max-w-md text-sm leading-relaxed text-[#526058]">
             تعذّر عرض هذه الصفحة مؤقتًا. يرجى إعادة تحميل الصفحة أو العودة إلى الرئيسية.
@@ -36,13 +35,12 @@ export class ErrorBoundary extends Component<Props, State> {
             >
               إعادة المحاولة
             </button>
-            <Link
-              to="/"
-              onClick={() => this.setState({ hasError: false })}
+            <a
+              href="/"
               className="rounded-md border border-[#D4CCC0] px-5 py-2.5 text-sm font-medium text-[#171C19] transition-colors hover:bg-[#F2EFE9]"
             >
               الرئيسية
-            </Link>
+            </a>
           </div>
         </div>
       );

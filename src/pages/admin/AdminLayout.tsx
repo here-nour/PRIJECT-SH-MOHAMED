@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import {
+  BarChart3,
   ExternalLink,
   Film,
   LayoutDashboard,
@@ -22,6 +23,7 @@ import { BrandLogo } from '../../components/BrandLogo';
 
 const ADMIN_NAV = [
   { to: '/admin', label: 'نظرة عامة', icon: LayoutDashboard, end: true },
+  { to: '/admin/analytics', label: 'الإحصائيات', icon: BarChart3 },
   { to: '/admin/videos', label: 'إدارة الفيديوهات', icon: Film },
   { to: '/admin/series', label: 'السلاسل العلمية', icon: Layers },
   { to: '/admin/questions', label: 'الأسئلة الواردة', icon: MessageSquare },
@@ -39,6 +41,15 @@ export function AdminLayout({ children }: { children: ReactNode }) {
     description: 'لوحة إدارة المحتوى لمنصة الشيخ محمد حامد جازية.',
     noIndex: true,
   });
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSidebarOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sidebarOpen]);
 
   if (!authReady || checkingAdmin) {
     return (

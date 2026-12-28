@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Layers } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Layers } from 'lucide-react';
 import { useSettings } from '../context/SettingsContext';
 import { QURAN_PLAYLIST_SERIES_ID } from '../config/defaults';
 import {
@@ -10,6 +10,7 @@ import {
   toIsoUploadDate,
 } from '../config/seo';
 import { useSeoMeta } from '../hooks/useSeoMeta';
+import { useWatchedVideos } from '../hooks/useWatchedVideos';
 import {
   fetchPublicLibrary,
   fetchVideoDetailPublic,
@@ -19,10 +20,14 @@ import { CATEGORY_LABELS, formatArabicDate } from '../lib/text';
 import { YouTubePlayer } from '../components/YouTubePlayer';
 import { VideoCard } from '../components/VideoCard';
 import { EmptyState } from '../components/EmptyState';
+import { FavoriteButton } from '../components/FavoriteButton';
+import { ShareButton } from '../components/ShareButton';
+import { VideoNotes } from '../components/VideoNotes';
 
 export function VideoDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { settings } = useSettings();
+  const { isWatched, toggleWatched } = useWatchedVideos();
   const [video, setVideo] = useState<VideoRecord | null>(null);
   const [series, setSeries] = useState<SeriesRecord | null>(null);
   const [seriesEpisodes, setSeriesEpisodes] = useState<VideoRecord[]>([]);
@@ -260,9 +265,36 @@ export function VideoDetailPage() {
             )}
           </div>
 
-          <h1 className="mt-3 font-display text-3xl font-bold leading-snug text-[#11241B] sm:text-4xl">
-            {video.title}
-          </h1>
+          <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
+            <h1 className="font-display text-3xl font-bold leading-snug text-[#11241B] sm:text-4xl">
+              {video.title}
+            </h1>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => toggleWatched(video.youtubeVideoId)}
+                aria-pressed={isWatched(video.youtubeVideoId)}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3.5 text-xs font-semibold transition-all duration-200 active:scale-95 ${
+                  isWatched(video.youtubeVideoId)
+                    ? 'border-[#355442] bg-[#355442] text-[#FCF1E5]'
+                    : 'border-[#D4CCC0] bg-[#FAF8F4] text-[#526058] hover:border-[#355442] hover:text-[#11241B]'
+                }`}
+              >
+                <CheckCircle2
+                  className={`h-3.5 w-3.5 ${
+                    isWatched(video.youtubeVideoId) ? 'text-[#C8AA76]' : ''
+                  }`}
+                />
+                <span>{isWatched(video.youtubeVideoId) ? 'تم الاستماع' : 'تحديد كمسموع'}</span>
+              </button>
+              <ShareButton
+                title={video.title}
+                subtitle={series?.title ?? settings.sheikhName}
+                url={buildCanonicalUrl(`/video/${video.id}`)}
+              />
+              <FavoriteButton kind="video" itemId={video.id} variant="pill" />
+            </div>
+          </div>
 
           {video.description && (
             <div className="mt-6 border-t border-[#E5E0D6] pt-6">
@@ -272,6 +304,8 @@ export function VideoDetailPage() {
               </p>
             </div>
           )}
+
+          <VideoNotes videoId={video.id} />
 
           {/* Next / Previous Episode Navigation */}
           {(prevEpisode || nextEpisode) && (

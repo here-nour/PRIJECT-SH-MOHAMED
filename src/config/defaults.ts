@@ -5,15 +5,22 @@ import type { SiteSettings } from '../types/content';
  * Originals are preserved untouched and displayed proportionally.
  */
 export const OFFICIAL_LOGOS = {
-  /** High-resolution (4096×4096) Warm Ivory (#FCF1E5) logo for dark green / charcoal backgrounds */
-  ivory: '/assets/aistudio/___________77175021.png',
-  /** High-resolution (4096×4096) Muted Umber (#935649) logo for light archival backgrounds */
-  umber: '/assets/aistudio/___________5388a8bb.png',
+  /** Optimized Warm Ivory (#FCF1E5) WebP logo for dark green / charcoal backgrounds */
+  ivory: '/assets/logo-ivory-v2.webp',
+  /** Optimized Muted Umber (#935649) WebP logo for light archival backgrounds */
+  umber: '/assets/logo-umber-v2.webp',
   /** Compact Deep Sage Green (#587863) logo suited for light header navigation */
   sage: '/assets/aistudio/______________9b6a6827.png',
 } as const;
 
 export const QURAN_PLAYLIST_SERIES_ID = 'ser-0exsb5nvxo';
+export const SHORT_RECITATIONS_SERIES_ID = 'ser-2tnpl1inqi';
+
+/** Temporary notice flag while Quran audio files (Basmala & review) are being finalized */
+export const QURAN_UNDER_REVISION = true;
+export const QURAN_UNDER_REVISION_LABEL = 'تحت التعديل';
+export const QURAN_UNDER_REVISION_MESSAGE =
+  'ختمة المصحف المرتل تحت المراجعة حاليًا لضمان دقتها وجودتها، وتم إيقاف الاستماع والتحميل والمصحف المرئي مؤقتًا لحين الانتهاء بإذن الله. ونرجو لمن سبق له تحميل الختمة السابقة كاملة أو سور منها أن يحذفها حتى نعيد رفع السور مرة أخرى بعد مراجعتها إن شاء الله.';
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   siteName: 'منصة الشيخ محمد حامد جازية',

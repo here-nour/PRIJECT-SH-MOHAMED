@@ -4,6 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 import type { SeriesRecord } from '../types/content';
 import { SERIES_CATEGORY_LABELS } from '../lib/text';
 import { BrandLogo } from './BrandLogo';
+import { FavoriteButton } from './FavoriteButton';
 
 interface SeriesCardProps {
   series: SeriesRecord;
@@ -16,33 +17,39 @@ export function SeriesCard({ series, episodeCount }: SeriesCardProps) {
 
   return (
     <article className="card-interactive group flex h-full flex-col overflow-hidden rounded-xl border border-[#E5E0D6] bg-white hover:border-[#C9C0B0]">
-      <Link
-        to={`/series/${series.id}`}
-        className="relative block aspect-[16/10] w-full overflow-hidden bg-[#11241B]"
-        aria-label={`استعراض سلسلة: ${series.title}`}
-      >
-        {showCover ? (
-          <>
-            <img
-              src={series.coverUrl}
-              alt={series.title}
-              loading="lazy"
-              referrerPolicy="no-referrer"
-              onError={() => setCoverFailed(true)}
-              className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.05]"
-            />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0C1A13]/75 via-[#0C1A13]/20 to-transparent" />
-          </>
-        ) : (
-          <div className="hero-sanctuary flex h-full w-full flex-col items-center justify-center p-6 text-center">
-            <BrandLogo
-              onDark
-              className="w-20 transition-transform duration-300 group-hover:scale-[1.06]"
-            />
-            <div className="mt-3 h-px w-12 bg-[#B5945B]/50 transition-all duration-300 group-hover:w-16" />
-          </div>
-        )}
-      </Link>
+      <div className="relative">
+        <Link
+          to={`/series/${series.id}`}
+          className="relative block aspect-[16/10] w-full overflow-hidden bg-[#11241B]"
+          aria-label={`استعراض سلسلة: ${series.title}`}
+        >
+          {showCover ? (
+            <>
+              <img
+                src={series.coverUrl}
+                alt={series.title}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                onError={() => setCoverFailed(true)}
+                className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.05]"
+              />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0C1A13]/75 via-[#0C1A13]/20 to-transparent" />
+            </>
+          ) : (
+            <div className="hero-sanctuary flex h-full w-full flex-col items-center justify-center p-6 text-center">
+              <BrandLogo
+                onDark
+                className="w-20 transition-transform duration-300 group-hover:scale-[1.06]"
+              />
+              <div className="mt-3 h-px w-12 bg-[#B5945B]/50 transition-all duration-300 group-hover:w-16" />
+            </div>
+          )}
+        </Link>
+
+        <div className="absolute left-2.5 top-2.5 z-10">
+          <FavoriteButton kind="series" itemId={series.id} variant="overlay" />
+        </div>
+      </div>
 
       <div className="flex flex-1 flex-col p-5">
         <div className="flex items-center gap-2 text-xs text-[#526058]">

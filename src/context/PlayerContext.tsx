@@ -8,6 +8,21 @@ import {
   type ReactNode,
 } from 'react';
 import { useSettings } from './SettingsContext';
+import {
+  DEFAULT_PLAYBACK_RATES,
+  clearPlaybackPosition,
+  getSavedPlaybackPosition,
+  loadSavedPlaybackRate,
+  markVideoWatched,
+  savePlaybackPosition,
+  savePlaybackRate,
+} from '../lib/playbackStorage';
+import {
+  PAUSE_QURAN_EVENT,
+  PAUSE_TAHAJJUD_EVENT,
+  PAUSE_VIDEO_EVENT,
+} from './QuranAudioContext';
+import { trackVideoPlay } from '../services/analyticsService';
 
 export interface PlayerTrack {
   appVideoId: string;
@@ -27,6 +42,9 @@ interface YTPlayerInstance {
   getCurrentTime: () => number;
   getDuration: () => number;
   getPlayerState: () => number;
+  setPlaybackRate?: (suggestedRate: number) => void;
+  getPlaybackRate?: () => number;
+  getAvailablePlaybackRates?: () => number[];
   destroy: () => void;
 }
 
@@ -59,13 +77,6 @@ declare global {
   }
 }
 
-interface SlotRect {
-  top: number;
-  left: number;
-  width: number;
-  height: number;
-}
-
 interface PlayerContextValue {
   track: PlayerTrack | null;
   queue: PlayerTrack[];
@@ -76,18 +87,25 @@ interface PlayerContextValue {
   audioMode: boolean;
   wakeLockActive: boolean;
   wakeLockSupported: boolean;
-  slotRect: SlotRect | null;
+  playbackRate: number;
+  availableRates: number[];
+  speedSupported: boolean;
+  resumePrompt: { youtubeVideoId: string; time: number } | null;
+  slotElement: HTMLElement | null;
   activeSlotVideoId: string | null;
   playTrack: (next: PlayerTrack, nextQueue?: PlayerTrack[]) => void;
   togglePlayPause: () => void;
   playNext: () => void;
   playPrev: () => void;
   seekBy: (deltaSeconds: number) => void;
+  setPlaybackRate: (rate: number) => void;
+  resumeFromSaved: () => void;
+  dismissResumePrompt: () => void;
   setMinimized: (value: boolean) => void;
   setAudioMode: (value: boolean) => void;
   toggleWakeLock: () => Promise<void>;
   closePlayer: () => void;
-  registerSlot: (appVideoId: string, rect: SlotRect | null) => void;
+  registerSlotElement: (appVideoId: string, el: HTMLElement | null) => void;
   attachHostElement: (el: HTMLDivElement | null) => void;
 }
 
@@ -139,7 +157,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [isMinimized, setIsMinimized] = useState(false);
   const [audioMode, setAudioMode] = useState(false);
   const [wakeLockActive, setWakeLockActive] = useState(false);
-  const [slotRect, setSlotRect] = useState<SlotRect | null>(null);
+  const [playbackRate, setPlaybackRateState] = useState<number>(() => loadSavedPlaybackRate());
+  const [availableRates, setAvailableRates] = useState<number[]>([...DEFAULT_PLAYBACK_RATES]);
+  const [speedSupported, setSpeedSupported] = useState(true);
+  const [resumePrompt, setResumePrompt] = useState<{ youtubeVideoId: string; time: number } | null>(null);
+  const [slotElement, setSlotElement] = useState<HTMLElement | null>(null);
   const [activeSlotVideoId, setActiveSlotVideoId] = useState<string | null>(null);
 
   const playerRef = useRef<YTPlayerInstance | null>(null);
@@ -148,8 +170,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const activeSlotVideoIdRef = useRef<string | null>(null);
   const trackRef = useRef<PlayerTrack | null>(null);
   const queueRef = useRef<PlayerTrack[]>([]);
+  const playbackRateRef = useRef<number>(playbackRate);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const wakeLockDesiredRef = useRef(false);
+
+  useEffect(() => {
+    playbackRateRef.current = playbackRate;
+  }, [playbackRate]);
 
   const wakeLockSupported =
     typeof navigator !== 'undefined' && 'wakeLock' in navigator;
@@ -166,19 +193,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     hostElRef.current = el;
   }, []);
 
-  const registerSlot = useCallback((appVideoId: string, rect: SlotRect | null) => {
-    if (rect) {
+  const registerSlotElement = useCallback((appVideoId: string, el: HTMLElement | null) => {
+    if (el) {
       activeSlotVideoIdRef.current = appVideoId;
       setActiveSlotVideoId(appVideoId);
-      setSlotRect(rect);
+      setSlotElement(el);
     } else if (activeSlotVideoIdRef.current === appVideoId) {
       activeSlotVideoIdRef.current = null;
       setActiveSlotVideoId(null);
-      setSlotRect(null);
+      setSlotElement(null);
     }
   }, []);
 
   const ensurePlayerAndLoad = useCallback(async (youtubeVideoId: string) => {
+    window.dispatchEvent(new CustomEvent(PAUSE_QURAN_EVENT));
+    window.dispatchEvent(new CustomEvent(PAUSE_TAHAJJUD_EVENT));
     setHasError(false);
     setIsBuffering(true);
     try {
@@ -219,21 +248,75 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         },
         events: {
           onReady: () => {
-            playerRef.current?.playVideo();
+            const p = playerRef.current;
+            if (!p) return;
+            // Verify runtime playback rate API availability on youtube-nocookie embeds
+            try {
+              if (typeof p.getAvailablePlaybackRates === 'function' && typeof p.setPlaybackRate === 'function') {
+                const rates = p.getAvailablePlaybackRates();
+                if (Array.isArray(rates) && rates.length > 0) {
+                  const filtered = DEFAULT_PLAYBACK_RATES.filter((r) => rates.includes(r));
+                  setAvailableRates(filtered.length > 0 ? [...filtered] : rates);
+                  setSpeedSupported(true);
+                  const desired = playbackRateRef.current;
+                  if (desired !== 1 && rates.includes(desired)) {
+                    p.setPlaybackRate(desired);
+                  }
+                } else {
+                  setSpeedSupported(false);
+                }
+              } else {
+                setSpeedSupported(false);
+              }
+            } catch {
+              setSpeedSupported(false);
+            }
+            p.playVideo();
           },
           onStateChange: (event) => {
             const state = event.data;
             if (state === YT.PlayerState.PLAYING) {
               setIsPlaying(true);
               setIsBuffering(false);
+              const active = trackRef.current;
+              if (active) {
+                trackVideoPlay({
+                  id: active.appVideoId || active.youtubeVideoId,
+                  title: active.title,
+                });
+              }
+              // Re-apply preferred speed when switching videos inside the same iframe
+              try {
+                const p = playerRef.current;
+                if (p && typeof p.setPlaybackRate === 'function' && playbackRateRef.current !== 1) {
+                  p.setPlaybackRate(playbackRateRef.current);
+                }
+              } catch {
+                // ignore
+              }
             } else if (state === YT.PlayerState.PAUSED) {
               setIsPlaying(false);
               setIsBuffering(false);
+              // Persist exact position immediately on pause
+              try {
+                const p = playerRef.current;
+                const ytId = currentVideoIdRef.current;
+                if (p && ytId) {
+                  savePlaybackPosition(ytId, p.getCurrentTime(), p.getDuration());
+                }
+              } catch {
+                // ignore
+              }
             } else if (state === YT.PlayerState.BUFFERING) {
               setIsBuffering(true);
             } else if (state === YT.PlayerState.ENDED) {
               setIsPlaying(false);
               setIsBuffering(false);
+              if (currentVideoIdRef.current) {
+                clearPlaybackPosition(currentVideoIdRef.current);
+                markVideoWatched(currentVideoIdRef.current, true);
+              }
+              setResumePrompt(null);
               // Auto-advance to next episode in queue if available
               const cur = trackRef.current;
               const list = queueRef.current;
@@ -241,7 +324,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                 const idx = list.findIndex((t) => t.appVideoId === cur.appVideoId);
                 if (idx >= 0 && idx < list.length - 1) {
                   const nextTrack = list[idx + 1];
+                  trackRef.current = nextTrack;
                   setTrack(nextTrack);
+                  const saved = getSavedPlaybackPosition(nextTrack.youtubeVideoId);
+                  setResumePrompt(saved ? { youtubeVideoId: nextTrack.youtubeVideoId, time: saved.time } : null);
                   void ensurePlayerAndLoad(nextTrack.youtubeVideoId);
                 }
               }
@@ -268,6 +354,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       } else if (queueRef.current.length === 0) {
         setQueue([next]);
       }
+      // Save current track's position before switching
+      if (playerRef.current && currentVideoIdRef.current && currentVideoIdRef.current !== next.youtubeVideoId) {
+        try {
+          savePlaybackPosition(
+            currentVideoIdRef.current,
+            playerRef.current.getCurrentTime(),
+            playerRef.current.getDuration(),
+          );
+        } catch {
+          // ignore
+        }
+      }
+      if (currentVideoIdRef.current !== next.youtubeVideoId) {
+        const saved = getSavedPlaybackPosition(next.youtubeVideoId);
+        setResumePrompt(saved ? { youtubeVideoId: next.youtubeVideoId, time: saved.time } : null);
+      }
+      trackRef.current = next;
       setTrack(next);
       setIsMinimized(false);
       void ensurePlayerAndLoad(next.youtubeVideoId);
@@ -298,9 +401,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const cur = trackRef.current;
     const list = queueRef.current;
     if (!cur || list.length < 2) return;
+    if (playerRef.current && currentVideoIdRef.current) {
+      try {
+        savePlaybackPosition(
+          currentVideoIdRef.current,
+          playerRef.current.getCurrentTime(),
+          playerRef.current.getDuration(),
+        );
+      } catch {
+        // ignore
+      }
+    }
     const idx = list.findIndex((t) => t.appVideoId === cur.appVideoId);
     const nextIdx = idx >= 0 ? (idx + 1) % list.length : 0;
     const nextTrack = list[nextIdx];
+    const saved = getSavedPlaybackPosition(nextTrack.youtubeVideoId);
+    setResumePrompt(saved ? { youtubeVideoId: nextTrack.youtubeVideoId, time: saved.time } : null);
+    trackRef.current = nextTrack;
     setTrack(nextTrack);
     void ensurePlayerAndLoad(nextTrack.youtubeVideoId);
   }, [ensurePlayerAndLoad]);
@@ -309,9 +426,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const cur = trackRef.current;
     const list = queueRef.current;
     if (!cur || list.length < 2) return;
+    if (playerRef.current && currentVideoIdRef.current) {
+      try {
+        savePlaybackPosition(
+          currentVideoIdRef.current,
+          playerRef.current.getCurrentTime(),
+          playerRef.current.getDuration(),
+        );
+      } catch {
+        // ignore
+      }
+    }
     const idx = list.findIndex((t) => t.appVideoId === cur.appVideoId);
     const prevIdx = idx > 0 ? idx - 1 : list.length - 1;
     const prevTrack = list[prevIdx];
+    const saved = getSavedPlaybackPosition(prevTrack.youtubeVideoId);
+    setResumePrompt(saved ? { youtubeVideoId: prevTrack.youtubeVideoId, time: saved.time } : null);
+    trackRef.current = prevTrack;
     setTrack(prevTrack);
     void ensurePlayerAndLoad(prevTrack.youtubeVideoId);
   }, [ensurePlayerAndLoad]);
@@ -328,6 +459,42 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // ignore
     }
   }, []);
+
+  const setPlaybackRate = useCallback((rate: number) => {
+    setPlaybackRateState(rate);
+    playbackRateRef.current = rate;
+    savePlaybackRate(rate);
+    const p = playerRef.current;
+    if (!p) return;
+    try {
+      if (typeof p.setPlaybackRate === 'function') {
+        p.setPlaybackRate(rate);
+      }
+    } catch {
+      // ignore if YouTube embed blocks rate change
+    }
+  }, []);
+
+  const resumeFromSaved = useCallback(() => {
+    if (!resumePrompt) return;
+    const p = playerRef.current;
+    if (p && currentVideoIdRef.current === resumePrompt.youtubeVideoId) {
+      try {
+        p.seekTo(resumePrompt.time, true);
+        p.playVideo();
+      } catch {
+        // ignore
+      }
+    }
+    setResumePrompt(null);
+  }, [resumePrompt]);
+
+  const dismissResumePrompt = useCallback(() => {
+    if (resumePrompt) {
+      clearPlaybackPosition(resumePrompt.youtubeVideoId);
+    }
+    setResumePrompt(null);
+  }, [resumePrompt]);
 
   const releaseWakeLock = useCallback(async () => {
     wakeLockDesiredRef.current = false;
@@ -369,6 +536,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const closePlayer = useCallback(() => {
     if (playerRef.current) {
       try {
+        if (currentVideoIdRef.current) {
+          savePlaybackPosition(
+            currentVideoIdRef.current,
+            playerRef.current.getCurrentTime(),
+            playerRef.current.getDuration(),
+          );
+        }
         playerRef.current.stopVideo();
         playerRef.current.destroy();
       } catch {
@@ -381,6 +555,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
     currentVideoIdRef.current = null;
     setTrack(null);
+    setResumePrompt(null);
     setIsPlaying(false);
     setIsBuffering(false);
     setHasError(false);
@@ -388,6 +563,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setAudioMode(false);
     void releaseWakeLock();
   }, [releaseWakeLock]);
+
+  // Pause YouTube video whenever Quran audio starts playing
+  useEffect(() => {
+    const onPauseVideo = () => {
+      try {
+        playerRef.current?.pauseVideo();
+      } catch {
+        // ignore if player not ready
+      }
+    };
+    window.addEventListener(PAUSE_VIDEO_EVENT, onPauseVideo);
+    return () => window.removeEventListener(PAUSE_VIDEO_EVENT, onPauseVideo);
+  }, []);
 
   // Re-acquire wake lock automatically when returning to the tab if enabled
   useEffect(() => {
@@ -460,16 +648,27 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
 
     if (!isPlaying) return;
+    let tick = 0;
     const timer = window.setInterval(() => {
       const p = playerRef.current;
-      if (!p || typeof navigator.mediaSession.setPositionState !== 'function') return;
+      if (!p) return;
+      tick += 1;
       try {
         const duration = p.getDuration();
         const position = p.getCurrentTime();
-        if (duration > 0 && position >= 0 && position <= duration) {
+        // Throttled save every ~6 seconds (every 3rd interval tick)
+        if (tick % 3 === 0 && currentVideoIdRef.current && duration > 0 && position >= 0) {
+          savePlaybackPosition(currentVideoIdRef.current, position, duration);
+        }
+        if (
+          typeof navigator.mediaSession.setPositionState === 'function' &&
+          duration > 0 &&
+          position >= 0 &&
+          position <= duration
+        ) {
           navigator.mediaSession.setPositionState({
             duration,
-            playbackRate: 1,
+            playbackRate: playbackRateRef.current || 1,
             position,
           });
         }
@@ -479,6 +678,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }, 2000);
     return () => window.clearInterval(timer);
   }, [isPlaying, track]);
+
+  // Save final position when tab/browser closes
+  useEffect(() => {
+    const onBeforeUnload = () => {
+      const p = playerRef.current;
+      const ytId = currentVideoIdRef.current;
+      if (!p || !ytId) return;
+      try {
+        savePlaybackPosition(ytId, p.getCurrentTime(), p.getDuration());
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -500,18 +715,25 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         audioMode,
         wakeLockActive,
         wakeLockSupported,
-        slotRect,
+        playbackRate,
+        availableRates,
+        speedSupported,
+        resumePrompt,
+        slotElement,
         activeSlotVideoId,
         playTrack,
         togglePlayPause,
         playNext,
         playPrev,
         seekBy,
+        setPlaybackRate,
+        resumeFromSaved,
+        dismissResumePrompt,
         setMinimized: setIsMinimized,
         setAudioMode,
         toggleWakeLock,
         closePlayer,
-        registerSlot,
+        registerSlotElement,
         attachHostElement,
       }}
     >

@@ -77,7 +77,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = async () => {
     setAuthError(null);
-    await signOut(auth);
+    try {
+      await signOut(auth);
+    } catch {
+      setAuthError('تعذّر تسجيل الخروج حاليًا. يرجى المحاولة مرة أخرى.');
+    }
   };
 
   return (

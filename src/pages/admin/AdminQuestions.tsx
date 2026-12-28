@@ -44,7 +44,8 @@ export function AdminQuestions() {
   const [draftPublish, setDraftPublish] = useState(true);
   const [draftStatus, setDraftStatus] = useState<QuestionStatus>('answered');
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<QuestionRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -62,6 +63,15 @@ export function AdminQuestions() {
   useEffect(() => {
     void load();
   }, []);
+
+  useEffect(() => {
+    if (!deleteTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !deleting) setDeleteTarget(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deleteTarget, deleting]);
 
   const counts = useMemo(() => {
     return {
@@ -91,9 +101,13 @@ export function AdminQuestions() {
   };
 
   const handleSave = async (q: QuestionRecord) => {
-    setSavingId(q.id);
     setNotice(null);
     setError(null);
+    if (draftPublish && !draftAnswer.trim()) {
+      setError('يرجى كتابة نص الإجابة قبل نشرها للعامة، أو إلغاء خيار النشر.');
+      return;
+    }
+    setSavingId(q.id);
     try {
       await saveQuestionAnswerAdmin({
         question: q,
@@ -115,18 +129,20 @@ export function AdminQuestions() {
     }
   };
 
-  const handleDelete = async (q: QuestionRecord) => {
-    setDeletingId(q.id);
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     setError(null);
     setNotice(null);
     try {
-      await deleteQuestionAdmin(q);
+      await deleteQuestionAdmin(deleteTarget);
+      setDeleteTarget(null);
       setNotice('تم حذف السؤال بنجاح.');
       await load();
     } catch {
       setError('تعذّر حذف السؤال.');
     } finally {
-      setDeletingId(null);
+      setDeleting(false);
     }
   };
 
@@ -261,8 +277,8 @@ export function AdminQuestions() {
                     </button>
                     <button
                       type="button"
-                      disabled={deletingId === q.id}
-                      onClick={() => void handleDelete(q)}
+                      disabled={deleting}
+                      onClick={() => setDeleteTarget(q)}
                       aria-label="حذف السؤال"
                       className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#D4CCC0] text-[#935649] transition-colors hover:bg-[#935649]/10 disabled:opacity-50"
                     >
@@ -339,6 +355,50 @@ export function AdminQuestions() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Safe Delete Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="تأكيد حذف السؤال"
+          onClick={() => {
+            if (!deleting) setDeleteTarget(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-[#E5E0D6] bg-white p-6 shadow-xl"
+          >
+            <h2 className="font-display text-2xl font-bold text-[#11241B]">تأكيد حذف السؤال</h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#526058]">
+              هل أنت متأكد من حذف هذا السؤال؟
+              {deleteTarget.publishedAnswerId
+                ? ' سيتم أيضًا حذف الإجابة المنشورة المرتبطة به من صفحة «اسأل الشيخ».'
+                : ' لا يمكن التراجع عن هذا الإجراء.'}
+            </p>
+            <div className="mt-6 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="h-10 rounded-md border border-[#D4CCC0] px-4 text-sm font-medium text-[#171C19] hover:bg-[#F2EFE9] disabled:opacity-50"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void confirmDelete()}
+                className="h-10 rounded-md bg-[#935649] px-5 text-sm font-semibold text-white hover:bg-[#7B4539] disabled:opacity-60"
+              >
+                {deleting ? 'جارٍ الحذف...' : 'تأكيد الحذف'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

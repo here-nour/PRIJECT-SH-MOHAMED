@@ -32,7 +32,7 @@ export function BrandLogo({
       alt={alt}
       draggable={false}
       referrerPolicy="no-referrer"
-      className="brand-logo-ivory pointer-events-none absolute -left-[85.45%] -top-[86.16%] h-auto w-[257.93%] max-w-none select-none"
+      className="brand-logo-ivory pointer-events-none h-full w-full select-none object-contain"
     />
   );
 
@@ -59,7 +59,7 @@ export function BrandLogo({
         aria-hidden="true"
         draggable={false}
         referrerPolicy="no-referrer"
-        className="brand-logo-ivory brand-logo-auto-ivory pointer-events-none absolute -left-[85.45%] -top-[86.16%] h-auto w-[257.93%] max-w-none select-none"
+        className="brand-logo-ivory brand-logo-auto-ivory pointer-events-none absolute inset-0 h-full w-full select-none object-contain"
       />
     </span>
   );

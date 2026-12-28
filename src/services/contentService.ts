@@ -234,7 +234,35 @@ interface LiveYouTubeFeedResponse {
   }[];
 }
 
+const LIVE_FEED_STORAGE_KEY = 'yt_live_feed_v1';
+const CLIENT_FEED_TTL_MS = 5 * 60 * 1000;
+
 let liveFeedMemoryCache: { data: LiveYouTubeFeedResponse; fetchedAt: number } | null = null;
+let liveFeedInFlight: Promise<{ data: LiveYouTubeFeedResponse | null; refreshLimited: boolean }> | null = null;
+
+function readStoredLiveFeed(): LiveYouTubeFeedResponse | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(LIVE_FEED_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LiveYouTubeFeedResponse;
+    if (!parsed || typeof parsed.updatedAt !== 'string' || !Array.isArray(parsed.playlists)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredLiveFeed(data: LiveYouTubeFeedResponse): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LIVE_FEED_STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // ignore storage quota or private mode restrictions
+  }
+}
 
 function autoClassifyCategory(title: string): VideoCategory {
   const t = title.toLowerCase();
@@ -243,19 +271,67 @@ function autoClassifyCategory(title: string): VideoCategory {
   return 'lesson';
 }
 
-async function fetchLiveYouTubeFeedClient(): Promise<LiveYouTubeFeedResponse | null> {
-  if (liveFeedMemoryCache && Date.now() - liveFeedMemoryCache.fetchedAt < 5 * 60 * 1000) {
-    return liveFeedMemoryCache.data;
+function autoClassifySeriesCategory(title: string): SeriesRecord['category'] {
+  const t = title.toLowerCase();
+  if (/(خطب|خطبة|منبر)/.test(t)) return 'sermon';
+  if (/(محاضرة|دورة|ندوة)/.test(t)) return 'lecture';
+  if (/(سلسلة|برنامج|السيرة|تأملات)/.test(t)) return 'series';
+  return 'lesson';
+}
+
+async function fetchLiveYouTubeFeedClient(
+  forceRefresh = false,
+): Promise<{ data: LiveYouTubeFeedResponse | null; refreshLimited: boolean }> {
+  if (
+    !forceRefresh &&
+    liveFeedMemoryCache &&
+    Date.now() - liveFeedMemoryCache.fetchedAt < CLIENT_FEED_TTL_MS
+  ) {
+    return { data: liveFeedMemoryCache.data, refreshLimited: false };
   }
-  try {
-    const res = await fetch('/api/youtube/feed');
-    if (!res.ok) return null;
-    const data = (await res.json()) as LiveYouTubeFeedResponse;
-    liveFeedMemoryCache = { data, fetchedAt: Date.now() };
-    return data;
-  } catch {
-    return null;
+
+  if (!forceRefresh && liveFeedInFlight) {
+    return liveFeedInFlight;
   }
+
+  const run = async (): Promise<{ data: LiveYouTubeFeedResponse | null; refreshLimited: boolean }> => {
+    try {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 18000);
+      try {
+        const res = await fetch(`/api/youtube/feed${forceRefresh ? '?refresh=1' : ''}`, {
+          signal: controller.signal,
+        });
+        const refreshLimited = forceRefresh && res.headers.get('X-Refresh-Limited') === '1';
+        if (!res.ok) {
+          const fallback = liveFeedMemoryCache?.data ?? readStoredLiveFeed();
+          return { data: fallback, refreshLimited };
+        }
+        const data = (await res.json()) as LiveYouTubeFeedResponse;
+        liveFeedMemoryCache = { data, fetchedAt: Date.now() };
+        writeStoredLiveFeed(data);
+        return { data, refreshLimited };
+      } finally {
+        window.clearTimeout(timer);
+      }
+    } catch {
+      const fallback = liveFeedMemoryCache?.data ?? readStoredLiveFeed();
+      return { data: fallback, refreshLimited: false };
+    }
+  };
+
+  if (forceRefresh) {
+    return run();
+  }
+
+  liveFeedInFlight = run().finally(() => {
+    liveFeedInFlight = null;
+  });
+  return liveFeedInFlight;
+}
+
+function normalizeIsoDateOrFallback(raw: string, fallback = '2025-01-01'): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : fallback;
 }
 
 function buildBaselineFromYouTube(
@@ -263,6 +339,8 @@ function buildBaselineFromYouTube(
 ): { videos: VideoRecord[]; series: SeriesRecord[] } {
   const livePlaylistMap = new Map<string, LiveYouTubeFeedResponse['playlists'][number]>();
   liveFeed?.playlists.forEach((pl) => livePlaylistMap.set(pl.playlistId, pl));
+
+  const officialPlaylistIds = new Set<string>(OFFICIAL_YOUTUBE_CATALOG.map((item) => item.playlistId));
 
   const seriesList: SeriesRecord[] = OFFICIAL_YOUTUBE_CATALOG.map((item, idx) => ({
     id: item.id,
@@ -284,8 +362,8 @@ function buildBaselineFromYouTube(
 
   OFFICIAL_YOUTUBE_CATALOG.forEach((item, sIdx) => {
     const livePl = livePlaylistMap.get(item.playlistId);
-    // Always UNION full baseline catalog + live RSS playlist so RSS's 15-item cap never drops older episodes
-    // while newly uploaded episodes beyond the catalog snapshot still append automatically.
+    // Always UNION full baseline catalog + live feed (RSS + HTML) so no older episodes drop
+    // while newly uploaded episodes beyond the catalog snapshot append automatically.
     const mergedList = [...item.videos];
     const indexByYtId = new Map<string, number>();
     mergedList.forEach((mv, idx) => indexByYtId.set(mv.youtubeVideoId, idx));
@@ -300,10 +378,18 @@ function buildBaselineFromYouTube(
               title: lv.title || mergedList[existingIdx].title,
               publicationDate: lv.publicationDate,
             };
+          } else if (lv.title && !mergedList[existingIdx].title) {
+            mergedList[existingIdx] = {
+              ...mergedList[existingIdx],
+              title: lv.title,
+            };
           }
         } else {
           indexByYtId.set(lv.youtubeVideoId, mergedList.length);
-          mergedList.push(lv);
+          mergedList.push({
+            ...lv,
+            publicationDate: normalizeIsoDateOrFallback(lv.publicationDate),
+          });
         }
       });
     }
@@ -324,12 +410,62 @@ function buildBaselineFromYouTube(
         category: item.category,
         seriesId: item.id,
         episodeOrder: epIdx + 1,
-        publicationDate: /^\d{4}-\d{2}-\d{2}$/.test(v.publicationDate)
-          ? v.publicationDate
-          : '2026-01-01',
+        publicationDate: normalizeIsoDateOrFallback(v.publicationDate),
         status: 'published',
         featured: sIdx === 0 && epIdx < 3,
         searchTokens: buildSearchTokens([v.title, item.title]),
+        authorId: 'youtube-official',
+        createdAt: null,
+        updatedAt: null,
+      });
+    });
+  });
+
+  // Dynamically include ANY newly created official YouTube playlists not yet in static catalog
+  let nextSeriesOrder = seriesList.length + 1;
+  (liveFeed?.playlists ?? []).forEach((livePl) => {
+    if (officialPlaylistIds.has(livePl.playlistId)) return;
+    if (!livePl.title || livePl.videos.length === 0) return;
+    const safeSuffix = livePl.playlistId.toLowerCase().replace(/[^a-z0-9]/g, '').slice(-10);
+    if (!safeSuffix) return;
+    const dynamicId = `ser-${safeSuffix}`;
+    const seriesCategory = autoClassifySeriesCategory(livePl.title);
+    const episodeCategory = autoClassifyCategory(livePl.title);
+
+    seriesList.push({
+      id: dynamicId,
+      title: livePl.title,
+      slug: createSlug(livePl.title),
+      description: `سلسلة مضافة تلقائيًا من قناة الشيخ محمد حامد جازية الرسمية على يوتيوب.`,
+      coverUrl: '',
+      category: seriesCategory,
+      status: 'published',
+      featured: false,
+      order: nextSeriesOrder++,
+      authorId: 'youtube-official',
+      createdAt: null,
+      updatedAt: null,
+    });
+
+    livePl.videos.forEach((v, epIdx) => {
+      if (seenVideoIds.has(v.youtubeVideoId)) return;
+      seenVideoIds.add(v.youtubeVideoId);
+      videos.push({
+        id: `yt-${v.youtubeVideoId}`,
+        title: v.title,
+        slug: createSlug(v.title),
+        description: `من سلسلة «${livePl.title}» — قناة الشيخ محمد حامد جازية الرسمية على يوتيوب.`,
+        keywords: `${livePl.title} محمد جازية القرآن والسنة`,
+        youtubeUrl: `https://www.youtube.com/watch?v=${v.youtubeVideoId}`,
+        youtubeVideoId: v.youtubeVideoId,
+        thumbnailUrl: `https://i.ytimg.com/vi/${v.youtubeVideoId}/hqdefault.jpg`,
+        category: episodeCategory,
+        seriesId: dynamicId,
+        episodeOrder: epIdx + 1,
+        publicationDate: normalizeIsoDateOrFallback(v.publicationDate),
+        status: 'published',
+        featured: false,
+        searchTokens: buildSearchTokens([v.title, livePl.title]),
         authorId: 'youtube-official',
         createdAt: null,
         updatedAt: null,
@@ -357,9 +493,7 @@ function buildBaselineFromYouTube(
       category: autoClassifyCategory(v.title),
       seriesId: '',
       episodeOrder: 0,
-      publicationDate: /^\d{4}-\d{2}-\d{2}$/.test(v.publicationDate)
-        ? v.publicationDate
-        : '2026-01-01',
+      publicationDate: normalizeIsoDateOrFallback(v.publicationDate),
       status: 'published',
       featured: false,
       searchTokens: buildSearchTokens([v.title]),
@@ -375,20 +509,23 @@ function buildBaselineFromYouTube(
 /**
  * Loads the complete public library by combining:
  * 1) Published records saved in Firestore (admin edits take highest priority).
- * 2) Live YouTube channel auto-sync via /api/youtube/feed (new uploads appear automatically).
+ * 2) Live YouTube channel auto-sync via /api/youtube/feed (new videos & playlists appear automatically).
  * 3) Verified official channel catalog snapshot as instant zero-latency fallback.
  */
-export async function fetchPublicLibrary(): Promise<{
+export async function fetchPublicLibrary(options?: { forceRefresh?: boolean }): Promise<{
   videos: VideoRecord[];
   series: SeriesRecord[];
+  updatedAt: string | null;
+  refreshLimited: boolean;
 }> {
-  const [fsVideosResult, fsSeriesResult, liveFeed] = await Promise.all([
+  const forceRefresh = Boolean(options?.forceRefresh);
+  const [fsVideosResult, fsSeriesResult, liveRes] = await Promise.all([
     fetchPublishedVideos(400).catch(() => [] as VideoRecord[]),
     fetchPublishedSeries(100).catch(() => [] as SeriesRecord[]),
-    fetchLiveYouTubeFeedClient(),
+    fetchLiveYouTubeFeedClient(forceRefresh),
   ]);
 
-  const baseline = buildBaselineFromYouTube(liveFeed);
+  const baseline = buildBaselineFromYouTube(liveRes.data);
 
   // Merge Series (Firestore overrides by id)
   const seriesById = new Map<string, SeriesRecord>();
@@ -403,6 +540,8 @@ export async function fetchPublicLibrary(): Promise<{
   return {
     videos: sortVideosDesc(Array.from(videoByYtId.values())),
     series: sortSeriesAsc(Array.from(seriesById.values())),
+    updatedAt: liveRes.data?.updatedAt ?? null,
+    refreshLimited: liveRes.refreshLimited,
   };
 }
 
@@ -413,17 +552,44 @@ export async function fetchVideoDetailPublic(videoId: string): Promise<VideoReco
   return lib.videos.find((v) => v.id === videoId || `yt-${v.youtubeVideoId}` === videoId) ?? null;
 }
 
-export async function fetchSeriesDetailPublic(seriesId: string): Promise<{
+export async function fetchSeriesDetailPublic(
+  seriesId: string,
+  options?: { forceRefresh?: boolean },
+): Promise<{
   series: SeriesRecord | null;
   episodes: VideoRecord[];
+  updatedAt: string | null;
+  refreshLimited: boolean;
 }> {
-  const lib = await fetchPublicLibrary();
+  const lib = await fetchPublicLibrary(options);
   const series = lib.series.find((s) => s.id === seriesId) ?? null;
-  if (!series) return { series: null, episodes: [] };
+  if (!series) {
+    return {
+      series: null,
+      episodes: [],
+      updatedAt: lib.updatedAt,
+      refreshLimited: lib.refreshLimited,
+    };
+  }
   const episodes = lib.videos
     .filter((v) => v.seriesId === series.id)
     .sort((a, b) => a.episodeOrder - b.episodeOrder || a.publicationDate.localeCompare(b.publicationDate));
-  return { series, episodes };
+  return {
+    series,
+    episodes,
+    updatedAt: lib.updatedAt,
+    refreshLimited: lib.refreshLimited,
+  };
+}
+
+function isTransientOfflineError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+  if (code === 'unavailable') return true;
+  const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return msg.includes('the client is offline') || msg.includes('could not reach cloud firestore');
 }
 
 export async function fetchSiteSettings(): Promise<SiteSettings> {
@@ -433,6 +599,9 @@ export async function fetchSiteSettings(): Promise<SiteSettings> {
     if (!snap.exists()) return DEFAULT_SITE_SETTINGS;
     return mapSettings(snap.data());
   } catch (error) {
+    if (isTransientOfflineError(error)) {
+      return DEFAULT_SITE_SETTINGS;
+    }
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
@@ -699,12 +868,14 @@ export async function importOfficialSeriesAdmin(
   orderIndex: number,
   existingVideoIds: Set<string>,
   existingSeriesIds: Set<string>,
-): Promise<{ seriesCreated: number; videosCreated: number }> {
+  existingDocIds: Set<string> = new Set(),
+): Promise<{ seriesCreated: number; videosCreated: number; skippedDuplicates: number }> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('يجب تسجيل الدخول كمسؤول أولاً.');
 
   let seriesCreated = 0;
   let videosCreated = 0;
+  let skippedDuplicates = 0;
 
   // Step 1: Ensure parent series exists before creating any child videos (satisfies rules `exists()` check).
   if (!existingSeriesIds.has(item.id)) {
@@ -730,19 +901,40 @@ export async function importOfficialSeriesAdmin(
     }
   }
 
-  // Step 2: Chunked batch-insert for videos not yet present in Firestore (max 500 ops per batch).
-  const toInsert = item.videos.filter((v) => !existingVideoIds.has(v.youtubeVideoId));
+  // Step 2: Preserve original episode order and skip any video already present by youtubeVideoId OR docId.
+  const toInsert: {
+    video: { youtubeVideoId: string; title: string; publicationDate: string };
+    episodeOrder: number;
+  }[] = [];
+
+  item.videos.forEach((v, originalIdx) => {
+    const ytId = v.youtubeVideoId.trim();
+    const docId = `yt-${ytId}`;
+    if (!/^[a-zA-Z0-9_-]{11}$/.test(ytId)) {
+      skippedDuplicates += 1;
+      return;
+    }
+    if (existingVideoIds.has(ytId) || existingDocIds.has(docId)) {
+      skippedDuplicates += 1;
+      return;
+    }
+    // Mark immediately to prevent cross-playlist or intra-playlist duplicates in the same run
+    existingVideoIds.add(ytId);
+    existingDocIds.add(docId);
+    toInsert.push({ video: v, episodeOrder: originalIdx + 1 });
+  });
+
   if (toInsert.length === 0) {
-    return { seriesCreated, videosCreated };
+    return { seriesCreated, videosCreated, skippedDuplicates };
   }
 
   const CHUNK_SIZE = 200;
   for (let start = 0; start < toInsert.length; start += CHUNK_SIZE) {
     const chunk = toInsert.slice(start, start + CHUNK_SIZE);
     const batch = writeBatch(db);
-    chunk.forEach((v, offset) => {
-      const idx = start + offset;
-      const docId = `yt-${v.youtubeVideoId}`;
+    chunk.forEach(({ video: v, episodeOrder }) => {
+      const ytId = v.youtubeVideoId.trim();
+      const docId = `yt-${ytId}`;
       const title = clampStr(v.title, BLUEPRINT_LIMITS.TITLE_MAX);
       const description = clampStr(
         `من سلسلة «${item.title}» — قناة الشيخ محمد حامد جازية الرسمية على يوتيوب.`,
@@ -754,23 +946,22 @@ export async function importOfficialSeriesAdmin(
         slug: clampStr(createSlug(title), BLUEPRINT_LIMITS.SLUG_MAX),
         description,
         keywords,
-        youtubeUrl: `https://www.youtube.com/watch?v=${v.youtubeVideoId}`,
-        youtubeVideoId: v.youtubeVideoId,
-        thumbnailUrl: `https://i.ytimg.com/vi/${v.youtubeVideoId}/hqdefault.jpg`,
+        youtubeUrl: `https://www.youtube.com/watch?v=${ytId}`,
+        youtubeVideoId: ytId,
+        thumbnailUrl: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
         category: item.category,
         seriesId: item.id,
-        episodeOrder: idx + 1,
+        episodeOrder,
         publicationDate: /^\d{4}-\d{2}-\d{2}$/.test(v.publicationDate)
           ? v.publicationDate
           : '2026-01-01',
         status: 'published',
-        featured: orderIndex === 1 && idx < 2,
+        featured: orderIndex === 1 && episodeOrder <= 2,
         searchTokens: buildSearchTokens([title, item.title, keywords]),
         authorId: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      existingVideoIds.add(v.youtubeVideoId);
       videosCreated += 1;
     });
 
@@ -781,6 +972,80 @@ export async function importOfficialSeriesAdmin(
     }
   }
 
-  return { seriesCreated, videosCreated };
+  return { seriesCreated, videosCreated, skippedDuplicates };
 }
+
+export async function importOfficialStandaloneVideosAdmin(
+  existingVideoIds: Set<string>,
+  existingDocIds: Set<string> = new Set(),
+): Promise<{ videosCreated: number; skippedDuplicates: number }> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('يجب تسجيل الدخول كمسؤول أولاً.');
+
+  let videosCreated = 0;
+  let skippedDuplicates = 0;
+
+  const toInsert = OFFICIAL_LATEST_STANDALONE_VIDEOS.filter((v) => {
+    const ytId = v.youtubeVideoId.trim();
+    const docId = `yt-${ytId}`;
+    if (!/^[a-zA-Z0-9_-]{11}$/.test(ytId)) {
+      skippedDuplicates += 1;
+      return false;
+    }
+    if (existingVideoIds.has(ytId) || existingDocIds.has(docId)) {
+      skippedDuplicates += 1;
+      return false;
+    }
+    existingVideoIds.add(ytId);
+    existingDocIds.add(docId);
+    return true;
+  });
+
+  if (toInsert.length === 0) {
+    return { videosCreated, skippedDuplicates };
+  }
+
+  const batch = writeBatch(db);
+  toInsert.forEach((v) => {
+    const ytId = v.youtubeVideoId.trim();
+    const docId = `yt-${ytId}`;
+    const title = clampStr(v.title, BLUEPRINT_LIMITS.TITLE_MAX);
+    const description = clampStr(
+      'مادة مرئية جديدة من قناة الشيخ محمد حامد جازية الرسمية على يوتيوب.',
+      BLUEPRINT_LIMITS.DESCRIPTION_MAX,
+    );
+    const keywords = 'محمد جازية القرآن والسنة';
+    batch.set(doc(db, 'videos', docId), {
+      title,
+      slug: clampStr(createSlug(title), BLUEPRINT_LIMITS.SLUG_MAX),
+      description,
+      keywords,
+      youtubeUrl: `https://www.youtube.com/watch?v=${ytId}`,
+      youtubeVideoId: ytId,
+      thumbnailUrl: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+      category: autoClassifyCategory(title),
+      seriesId: '',
+      episodeOrder: 0,
+      publicationDate: /^\d{4}-\d{2}-\d{2}$/.test(v.publicationDate)
+        ? v.publicationDate
+        : '2026-01-01',
+      status: 'published',
+      featured: false,
+      searchTokens: buildSearchTokens([title, keywords]),
+      authorId: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    videosCreated += 1;
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'videos');
+  }
+
+  return { videosCreated, skippedDuplicates };
+}
+
 

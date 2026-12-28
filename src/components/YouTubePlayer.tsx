@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ExternalLink,
+  Gauge,
   Headphones,
+  History,
   Minimize2,
   Pause,
   Play,
   Sun,
 } from 'lucide-react';
 import { getYouTubeThumbnailUrl } from '../lib/youtube';
+import { formatPlaybackTime, getSavedPlaybackPosition } from '../lib/playbackStorage';
 import { usePlayer, type PlayerTrack } from '../context/PlayerContext';
 import { BrandLogo } from './BrandLogo';
 
@@ -45,12 +48,19 @@ export function YouTubePlayer({
     audioMode,
     wakeLockActive,
     wakeLockSupported,
+    playbackRate,
+    availableRates,
+    speedSupported,
+    resumePrompt,
     playTrack,
     togglePlayPause,
+    setPlaybackRate,
+    resumeFromSaved,
+    dismissResumePrompt,
     setMinimized,
     setAudioMode,
     toggleWakeLock,
-    registerSlot,
+    registerSlotElement,
   } = usePlayer();
 
   const slotRef = useRef<HTMLDivElement>(null);
@@ -60,39 +70,24 @@ export function YouTubePlayer({
   const isCurrentTrack = track?.appVideoId === resolvedAppId;
   const isDockedHere = isCurrentTrack && !isMinimized && !audioMode;
   const isValidId = /^[a-zA-Z0-9_-]{11}$/.test(videoId);
+  const savedBeforePlay = !isCurrentTrack ? getSavedPlaybackPosition(videoId) : null;
+  const activeResumeTime =
+    isCurrentTrack && resumePrompt?.youtubeVideoId === videoId
+      ? resumePrompt.time
+      : null;
 
-  // Sync slot bounding rect so the persistent iframe floats seamlessly over this container
+  // Register the slot DOM node so PersistentPlayer docks directly in document coordinates with zero scroll lag
   useEffect(() => {
-    if (!isDockedHere) {
-      registerSlot(resolvedAppId, null);
+    if (!isDockedHere || !isValidId || hasError) {
+      registerSlotElement(resolvedAppId, null);
       return;
     }
 
-    const updateRect = () => {
-      const el = slotRef.current;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      registerSlot(resolvedAppId, {
-        top: r.top,
-        left: r.left,
-        width: r.width,
-        height: r.height,
-      });
-    };
-
-    updateRect();
-    const ro = new ResizeObserver(updateRect);
-    if (slotRef.current) ro.observe(slotRef.current);
-
-    window.addEventListener('scroll', updateRect, { passive: true });
-    window.addEventListener('resize', updateRect, { passive: true });
+    registerSlotElement(resolvedAppId, slotRef.current);
     return () => {
-      ro.disconnect();
-      window.removeEventListener('scroll', updateRect);
-      window.removeEventListener('resize', updateRect);
-      registerSlot(resolvedAppId, null);
+      registerSlotElement(resolvedAppId, null);
     };
-  }, [isDockedHere, resolvedAppId, registerSlot]);
+  }, [isDockedHere, isValidId, hasError, resolvedAppId, registerSlotElement]);
 
   if (!isValidId || (isCurrentTrack && hasError)) {
     return (
@@ -209,79 +204,139 @@ export function YouTubePlayer({
         )}
       </div>
 
-      {/* Background Listening Controls Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E0D6] bg-white px-3.5 py-2.5 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              if (!isCurrentTrack) {
-                playTrack(
-                  {
-                    appVideoId: resolvedAppId,
-                    youtubeVideoId: videoId,
-                    title,
-                    thumbnailUrl: thumbnailUrl || getYouTubeThumbnailUrl(videoId, 'hqdefault'),
-                    seriesTitle,
-                    youtubeUrl,
-                  },
-                  queue,
-                );
-                setAudioMode(true);
-              } else {
-                setAudioMode(!audioMode);
-              }
-            }}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 font-semibold transition-colors ${
-              isCurrentTrack && audioMode
-                ? 'bg-[#11241B] text-[#FCF1E5]'
-                : 'border border-[#D4CCC0] bg-[#FAF8F4] text-[#11241B] hover:border-[#355442]'
-            }`}
-          >
-            <Headphones className="h-3.5 w-3.5" />
-            <span>{isCurrentTrack && audioMode ? 'إظهار الفيديو' : 'وضع الاستماع الصوتي'}</span>
-          </button>
-
-          {isCurrentTrack && (
-            <>
+      {/* Resume-from-last-position prompt (non-intrusive, localStorage only) */}
+      {(activeResumeTime !== null || savedBeforePlay) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C8AA76]/45 bg-[#C8AA76]/12 px-4 py-2.5 text-xs text-[#11241B]">
+          <span className="inline-flex items-center gap-2 font-medium">
+            <History className="h-4 w-4 shrink-0 text-[#7A5B21]" />
+            <span>
+              {activeResumeTime !== null
+                ? `تابعت هذا الدرس سابقًا حتى ${formatPlaybackTime(activeResumeTime)} — هل ترغب في الاستئناف من حيث توقفت؟`
+                : `توقفت سابقًا عند ${formatPlaybackTime(savedBeforePlay!.time)}`}
+            </span>
+          </span>
+          {activeResumeTime !== null && (
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={togglePlayPause}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D4CCC0] bg-[#FAF8F4] px-3 font-semibold text-[#11241B] transition-colors hover:border-[#355442]"
+                onClick={resumeFromSaved}
+                className="h-8 rounded-lg bg-[#11241B] px-3 font-bold text-[#FCF1E5] transition-colors hover:bg-[#173024]"
               >
-                {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                <span>{isPlaying ? 'إيقاف مؤقت' : 'استئناف'}</span>
+                استئناف
               </button>
-
               <button
                 type="button"
-                onClick={() => setMinimized(!isMinimized)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D4CCC0] bg-[#FAF8F4] px-3 font-semibold text-[#11241B] transition-colors hover:border-[#355442]"
+                onClick={dismissResumePrompt}
+                className="h-8 rounded-lg border border-[#D4CCC0] bg-white px-3 font-semibold text-[#526058] transition-colors hover:text-[#11241B]"
               >
-                <Minimize2 className="h-3.5 w-3.5" />
-                <span>{isMinimized ? 'إرجاع المشغل' : 'تصغير وتصفح الموقع'}</span>
+                البدء من الأول
               </button>
-            </>
+            </div>
           )}
+        </div>
+      )}
 
-          {wakeLockSupported && (
+      {/* Background Listening & Playback Speed Controls Strip */}
+      <div className="flex flex-col gap-3 rounded-xl border border-[#E5E0D6] bg-white px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => void toggleWakeLock()}
+              onClick={() => {
+                if (!isCurrentTrack) {
+                  playTrack(
+                    {
+                      appVideoId: resolvedAppId,
+                      youtubeVideoId: videoId,
+                      title,
+                      thumbnailUrl: thumbnailUrl || getYouTubeThumbnailUrl(videoId, 'hqdefault'),
+                      seriesTitle,
+                      youtubeUrl,
+                    },
+                    queue,
+                  );
+                  setAudioMode(true);
+                } else {
+                  setAudioMode(!audioMode);
+                }
+              }}
               className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 font-semibold transition-colors ${
-                wakeLockActive
-                  ? 'bg-[#355442]/15 text-[#11241B] ring-1 ring-[#355442]/40'
-                  : 'border border-[#D4CCC0] bg-[#FAF8F4] text-[#526058] hover:text-[#11241B]'
+                isCurrentTrack && audioMode
+                  ? 'bg-[#11241B] text-[#FCF1E5]'
+                  : 'border border-[#D4CCC0] bg-[#FAF8F4] text-[#11241B] hover:border-[#355442]'
               }`}
             >
-              <Sun className="h-3.5 w-3.5" />
-              <span>{wakeLockActive ? 'الشاشة نشطة' : 'إبقاء الشاشة نشطة'}</span>
+              <Headphones className="h-3.5 w-3.5" />
+              <span>{isCurrentTrack && audioMode ? 'إظهار الفيديو' : 'وضع الاستماع الصوتي'}</span>
             </button>
+
+            {isCurrentTrack && (
+              <>
+                <button
+                  type="button"
+                  onClick={togglePlayPause}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D4CCC0] bg-[#FAF8F4] px-3 font-semibold text-[#11241B] transition-colors hover:border-[#355442]"
+                >
+                  {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                  <span>{isPlaying ? 'إيقاف مؤقت' : 'استئناف'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMinimized(!isMinimized)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D4CCC0] bg-[#FAF8F4] px-3 font-semibold text-[#11241B] transition-colors hover:border-[#355442]"
+                >
+                  <Minimize2 className="h-3.5 w-3.5" />
+                  <span>{isMinimized ? 'إرجاع المشغل' : 'تصغير وتصفح الموقع'}</span>
+                </button>
+              </>
+            )}
+
+            {wakeLockSupported && (
+              <button
+                type="button"
+                onClick={() => void toggleWakeLock()}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 font-semibold transition-colors ${
+                  wakeLockActive
+                    ? 'bg-[#355442]/15 text-[#11241B] ring-1 ring-[#355442]/40'
+                    : 'border border-[#D4CCC0] bg-[#FAF8F4] text-[#526058] hover:text-[#11241B]'
+                }`}
+              >
+                <Sun className="h-3.5 w-3.5" />
+                <span>{wakeLockActive ? 'الشاشة نشطة' : 'إبقاء الشاشة نشطة'}</span>
+              </button>
+            )}
+          </div>
+
+          {speedSupported && availableRates.length > 1 && (
+            <div className="flex items-center gap-1.5" role="group" aria-label="سرعة التشغيل">
+              <Gauge className="h-3.5 w-3.5 shrink-0 text-[#526058]" />
+              <div className="flex items-center gap-1" dir="ltr">
+                {availableRates.map((rate) => {
+                  const active = playbackRate === rate;
+                  return (
+                    <button
+                      key={rate}
+                      type="button"
+                      onClick={() => setPlaybackRate(rate)}
+                      aria-pressed={active}
+                      className={`h-7 rounded-md px-2 text-[11px] font-bold tabular-nums transition-colors ${
+                        active
+                          ? 'bg-[#11241B] text-[#FCF1E5]'
+                          : 'border border-[#D4CCC0] bg-[#FAF8F4] text-[#526058] hover:border-[#355442] hover:text-[#11241B]'
+                      }`}
+                    >
+                      {rate}x
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
 
         <p className="text-[11px] text-[#526058]">
-          يستمر التشغيل أثناء التنقل داخل المنصة، وتظهر أزرار التحكم على شاشة القفل متى دعم المتصفح ذلك.
+          يستمر التشغيل أثناء التنقل داخل المنصة، ويُحفظ موضع المشاهدة تلقائيًا داخل متصفحك.
         </p>
       </div>
     </div>

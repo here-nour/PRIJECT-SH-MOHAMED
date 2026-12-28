@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Maximize2,
@@ -10,10 +10,56 @@ import {
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 
+function applyHiddenHostStyle(hostEl: HTMLDivElement) {
+  hostEl.style.position = 'fixed';
+  hostEl.style.top = 'auto';
+  hostEl.style.left = 'auto';
+  hostEl.style.right = '0px';
+  hostEl.style.bottom = '0px';
+  hostEl.style.width = '1px';
+  hostEl.style.height = '1px';
+  hostEl.style.opacity = '0.001';
+  hostEl.style.pointerEvents = 'none';
+  hostEl.style.overflow = 'hidden';
+  hostEl.style.zIndex = '-1';
+  hostEl.style.borderRadius = '0px';
+  hostEl.style.boxShadow = 'none';
+}
+
+function applyDockedHostStyle(hostEl: HTMLDivElement, slotEl: HTMLElement) {
+  const width = slotEl.clientWidth;
+  const height = slotEl.clientHeight;
+  if (!slotEl.isConnected || width <= 0 || height <= 0) {
+    hostEl.style.opacity = '0';
+    hostEl.style.pointerEvents = 'none';
+    return;
+  }
+
+  const r = slotEl.getBoundingClientRect();
+  const docTop = r.top + window.scrollY + slotEl.clientTop;
+  const docLeft = r.left + window.scrollX + slotEl.clientLeft;
+
+  hostEl.style.position = 'absolute';
+  hostEl.style.top = `${docTop}px`;
+  hostEl.style.left = `${docLeft}px`;
+  hostEl.style.right = 'auto';
+  hostEl.style.bottom = 'auto';
+  hostEl.style.width = `${width}px`;
+  hostEl.style.height = `${height}px`;
+  hostEl.style.opacity = '1';
+  hostEl.style.pointerEvents = 'auto';
+  hostEl.style.overflow = 'hidden';
+  hostEl.style.zIndex = '30';
+  hostEl.style.borderRadius = '0.6875rem';
+  hostEl.style.boxShadow = 'none';
+}
+
 /**
  * Single persistent YouTube host rendered outside <Routes>.
- * - When the user is on the matching /video/:id page (and not minimized), it floats seamlessly over the exact video frame slot.
- * - When the user navigates anywhere else (or taps minimize), it docks into a sleek floating mini-player bar without interrupting playback.
+ * - When docked on /video/:id, it uses document-relative `position: absolute` inside the exact
+ *   inner content box of the slot so native browser scrolling moves it in 1:1 lockstep with zero jitter.
+ * - When minimized, in audio mode, or on other routes, it stays alive as a 1px hidden host while
+ *   the floating mini-player controls playback.
  */
 export function PersistentPlayer() {
   const {
@@ -24,7 +70,7 @@ export function PersistentPlayer() {
     hasError,
     isMinimized,
     audioMode,
-    slotRect,
+    slotElement,
     activeSlotVideoId,
     togglePlayPause,
     playNext,
@@ -35,22 +81,113 @@ export function PersistentPlayer() {
   } = usePlayer();
   const { pathname } = useLocation();
   const [mountedHost, setMountedHost] = useState(false);
+  const localHostRef = useRef<HTMLDivElement | null>(null);
+
+  const setHostRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      localHostRef.current = el;
+      attachHostElement(el);
+    },
+    [attachHostElement],
+  );
 
   const isAdminRoute = pathname.startsWith('/admin');
   const isDockedInSlot =
     Boolean(track) &&
+    !hasError &&
     !isMinimized &&
     !audioMode &&
     !isAdminRoute &&
+    slotElement !== null &&
     activeSlotVideoId === track?.appVideoId &&
-    pathname === `/video/${track?.appVideoId}` &&
-    slotRect !== null &&
-    slotRect.width > 0 &&
-    slotRect.height > 0;
+    pathname === `/video/${track?.appVideoId}`;
 
   useEffect(() => {
     setMountedHost(true);
   }, []);
+
+  useLayoutEffect(() => {
+    const hostEl = localHostRef.current;
+    if (!hostEl) return;
+
+    if (!isDockedInSlot || !slotElement) {
+      applyHiddenHostStyle(hostEl);
+      return;
+    }
+
+    let rafId: number | null = null;
+    let settleRafUntil = 0;
+
+    const syncNow = () => {
+      if (!localHostRef.current || !slotElement) return;
+      applyDockedHostStyle(localHostRef.current, slotElement);
+    };
+
+    const runSettleLoop = (durationMs: number) => {
+      settleRafUntil = Math.max(settleRafUntil, performance.now() + durationMs);
+      if (rafId !== null) return;
+      const tick = () => {
+        syncNow();
+        if (performance.now() < settleRafUntil) {
+          rafId = window.requestAnimationFrame(tick);
+        } else {
+          rafId = null;
+        }
+      };
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    // Sync synchronously before paint, then briefly track <main> entrance animation & font reflows
+    syncNow();
+    runSettleLoop(480);
+
+    const ro = new ResizeObserver(() => {
+      syncNow();
+    });
+    ro.observe(slotElement);
+    ro.observe(document.body);
+    const mainEl = slotElement.closest('main');
+    if (mainEl) ro.observe(mainEl);
+
+    const onResize = () => syncNow();
+    const onTransitionEnd = () => syncNow();
+    const onAnimationStart = (e: AnimationEvent) => {
+      if (mainEl && (e.target === mainEl || mainEl.contains(e.target as Node))) {
+        runSettleLoop(460);
+      }
+    };
+    const onAnimationEnd = (e: AnimationEvent) => {
+      if (mainEl && (e.target === mainEl || mainEl.contains(e.target as Node))) {
+        syncNow();
+      }
+    };
+
+    window.addEventListener('resize', onResize, { passive: true });
+    window.visualViewport?.addEventListener('resize', onResize);
+    window.addEventListener('transitionend', onTransitionEnd, true);
+    window.addEventListener('animationstart', onAnimationStart, true);
+    window.addEventListener('animationend', onAnimationEnd, true);
+
+    let active = true;
+    document.fonts?.ready
+      .then(() => {
+        if (active) syncNow();
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+      ro.disconnect();
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+      window.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
+      window.removeEventListener('transitionend', onTransitionEnd, true);
+      window.removeEventListener('animationstart', onAnimationStart, true);
+      window.removeEventListener('animationend', onAnimationEnd, true);
+    };
+  }, [isDockedInSlot, slotElement]);
 
   // Hide visually on admin routes, though audio stays alive unless closed
   const showMiniBar = Boolean(track) && !isDockedInSlot && !isAdminRoute;
@@ -59,33 +196,8 @@ export function PersistentPlayer() {
     <>
       {/* Persistent iframe wrapper — NEVER unmounts while a track is active */}
       <div
-        ref={attachHostElement}
+        ref={setHostRef}
         aria-hidden={!isDockedInSlot}
-        style={
-          isDockedInSlot && slotRect
-            ? {
-                position: 'fixed',
-                top: `${slotRect.top}px`,
-                left: `${slotRect.left}px`,
-                width: `${slotRect.width}px`,
-                height: `${slotRect.height}px`,
-                zIndex: 30,
-                borderRadius: '0.75rem',
-                overflow: 'hidden',
-                boxShadow: '0 8px 28px -12px rgba(17, 36, 27, 0.3)',
-              }
-            : {
-                position: 'fixed',
-                bottom: '0px',
-                right: '0px',
-                width: '1px',
-                height: '1px',
-                opacity: 0.001,
-                pointerEvents: 'none',
-                overflow: 'hidden',
-                zIndex: -1,
-              }
-        }
         className={mountedHost && track ? 'bg-[#0C1A13]' : 'hidden'}
       />
 
@@ -93,7 +205,7 @@ export function PersistentPlayer() {
       {showMiniBar && track && (
         <aside
           aria-label="المشغل المصغر"
-          className="mini-player-enter fixed inset-x-3 bottom-[74px] z-40 mx-auto max-w-2xl overflow-hidden rounded-2xl border border-[#234334] bg-[#11241B]/95 text-[#FCF1E5] shadow-2xl backdrop-blur-md md:inset-x-6 md:bottom-5"
+          className="mini-player-enter fixed inset-x-3 bottom-[calc(68px+env(safe-area-inset-bottom))] z-40 mx-auto max-w-2xl overflow-hidden rounded-2xl border border-[#234334] bg-[#11241B]/95 text-[#FCF1E5] shadow-2xl backdrop-blur-md md:inset-x-6 md:bottom-5"
         >
           <div className="flex items-center gap-3 px-3 py-2.5 sm:px-4">
             <Link

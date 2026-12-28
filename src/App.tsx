@@ -1,26 +1,83 @@
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { PlayerProvider } from './context/PlayerContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { FavoritesProvider } from './context/FavoritesContext';
+import { QuranAudioProvider } from './context/QuranAudioContext';
 import { QURAN_PLAYLIST_SERIES_ID } from './config/defaults';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PublicLayout } from './components/PublicLayout';
 import { PersistentPlayer } from './components/PersistentPlayer';
+import { QuranMiniPlayer } from './components/QuranMiniPlayer';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { HomePage } from './pages/HomePage';
-import { CategoryArchivePage } from './pages/CategoryArchivePage';
-import { SeriesListPage } from './pages/SeriesListPage';
-import { SeriesDetailPage } from './pages/SeriesDetailPage';
-import { VideoDetailPage } from './pages/VideoDetailPage';
-import { SearchPage } from './pages/SearchPage';
-import { AskPage } from './pages/AskPage';
-import { AdminLayout } from './pages/admin/AdminLayout';
-import { AdminOverview } from './pages/admin/AdminOverview';
-import { AdminVideos } from './pages/admin/AdminVideos';
-import { AdminSeries } from './pages/admin/AdminSeries';
-import { AdminQuestions } from './pages/admin/AdminQuestions';
-import { AdminSettings } from './pages/admin/AdminSettings';
+
+// Lazy-load secondary pages and admin dashboard so first load stays light on mobile
+const QuranPage = lazy(() => import('./pages/QuranPage').then((m) => ({ default: m.QuranPage })));
+const CategoryArchivePage = lazy(() =>
+  import('./pages/CategoryArchivePage').then((m) => ({ default: m.CategoryArchivePage })),
+);
+const SeriesListPage = lazy(() =>
+  import('./pages/SeriesListPage').then((m) => ({ default: m.SeriesListPage })),
+);
+const SeriesDetailPage = lazy(() =>
+  import('./pages/SeriesDetailPage').then((m) => ({ default: m.SeriesDetailPage })),
+);
+const VideoDetailPage = lazy(() =>
+  import('./pages/VideoDetailPage').then((m) => ({ default: m.VideoDetailPage })),
+);
+const SearchPage = lazy(() => import('./pages/SearchPage').then((m) => ({ default: m.SearchPage })));
+const AskPage = lazy(() => import('./pages/AskPage').then((m) => ({ default: m.AskPage })));
+const FavoritesPage = lazy(() =>
+  import('./pages/FavoritesPage').then((m) => ({ default: m.FavoritesPage })),
+);
+const AdhkarPage = lazy(() => import('./pages/AdhkarPage').then((m) => ({ default: m.AdhkarPage })));
+const ShortsPage = lazy(() => import('./pages/ShortsPage').then((m) => ({ default: m.ShortsPage })));
+const TahajjudPage = lazy(() =>
+  import('./pages/TahajjudPage').then((m) => ({ default: m.TahajjudPage })),
+);
+
+const AdminLayout = lazy(() =>
+  import('./pages/admin/AdminLayout').then((m) => ({ default: m.AdminLayout })),
+);
+const AdminOverview = lazy(() =>
+  import('./pages/admin/AdminOverview').then((m) => ({ default: m.AdminOverview })),
+);
+const AdminAnalytics = lazy(() =>
+  import('./pages/admin/AdminAnalytics').then((m) => ({ default: m.AdminAnalytics })),
+);
+const AdminVideos = lazy(() =>
+  import('./pages/admin/AdminVideos').then((m) => ({ default: m.AdminVideos })),
+);
+const AdminSeries = lazy(() =>
+  import('./pages/admin/AdminSeries').then((m) => ({ default: m.AdminSeries })),
+);
+const AdminQuestions = lazy(() =>
+  import('./pages/admin/AdminQuestions').then((m) => ({ default: m.AdminQuestions })),
+);
+const AdminSettings = lazy(() =>
+  import('./pages/admin/AdminSettings').then((m) => ({ default: m.AdminSettings })),
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-[55dvh] items-center justify-center px-4 py-16"
+    >
+      <div className="flex items-center gap-3 rounded-2xl border border-[#E5E0D6] bg-white px-5 py-3.5 text-sm font-semibold text-[#355442] shadow-sm">
+        <span
+          aria-hidden="true"
+          className="h-4 w-4 animate-spin rounded-full border-2 border-[#355442]/25 border-t-[#355442]"
+        />
+        <span>جارٍ تحميل الصفحة...</span>
+      </div>
+    </div>
+  );
+}
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -36,11 +93,16 @@ export default function App() {
       <ThemeProvider>
         <AuthProvider>
           <SettingsProvider>
-            <PlayerProvider>
-              <BrowserRouter>
-              <ScrollToTop />
-              <PersistentPlayer />
-              <Routes>
+            <FavoritesProvider>
+              <PlayerProvider>
+                <QuranAudioProvider>
+                <BrowserRouter>
+                <ScrollToTop />
+                <OfflineIndicator />
+                <PersistentPlayer />
+                <QuranMiniPlayer />
+                <Suspense fallback={<RouteLoadingFallback />}>
+                <Routes>
               {/* Public Website Routes */}
               <Route
                 path="/"
@@ -54,16 +116,7 @@ export default function App() {
                 path="/quran"
                 element={
                   <PublicLayout>
-                    <SeriesDetailPage
-                      seriesIdOverride={QURAN_PLAYLIST_SERIES_ID}
-                      backTo="/"
-                      backLabel="العودة إلى الرئيسية"
-                      listHeading="قائمة التلاوات"
-                      startLabel="بدء الاستماع من التلاوة الأولى"
-                      seoTitle="القرآن الكريم (المصحف المرتل) — منصة الشيخ محمد حامد جازية"
-                      seoDescription="استمع وشاهد تلاوات القرآن الكريم (المصحف المرتل) بصوت الشيخ محمد حامد جازية مباشرة داخل المنصة بدون إعلانات أو تحويل خارجي."
-                      canonicalPathOverride="/quran"
-                    />
+                    <QuranPage />
                   </PublicLayout>
                 }
               />
@@ -124,6 +177,39 @@ export default function App() {
                   </PublicLayout>
                 }
               />
+              <Route
+                path="/favorites"
+                element={
+                  <PublicLayout>
+                    <FavoritesPage />
+                  </PublicLayout>
+                }
+              />
+              <Route path="/saved" element={<Navigate to="/favorites" replace />} />
+              <Route
+                path="/adhkar"
+                element={
+                  <PublicLayout>
+                    <AdhkarPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/shorts"
+                element={
+                  <PublicLayout>
+                    <ShortsPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/tahajjud"
+                element={
+                  <PublicLayout>
+                    <TahajjudPage />
+                  </PublicLayout>
+                }
+              />
 
               {/* Protected Admin Dashboard Routes */}
               <Route
@@ -131,6 +217,14 @@ export default function App() {
                 element={
                   <AdminLayout>
                     <AdminOverview />
+                  </AdminLayout>
+                }
+              />
+              <Route
+                path="/admin/analytics"
+                element={
+                  <AdminLayout>
+                    <AdminAnalytics />
                   </AdminLayout>
                 }
               />
@@ -170,9 +264,12 @@ export default function App() {
               {/* Fallback */}
               <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
-            </BrowserRouter>
-          </PlayerProvider>
-        </SettingsProvider>
+              </Suspense>
+              </BrowserRouter>
+              </QuranAudioProvider>
+              </PlayerProvider>
+            </FavoritesProvider>
+          </SettingsProvider>
         </AuthProvider>
       </ThemeProvider>
     </ErrorBoundary>

@@ -456,6 +456,62 @@
         "publishedAt",
         "updatedAt"
       ]
+    },
+    "AnalyticsTotal": {
+      "title": "AnalyticsTotal",
+      "description": "Global platform engagement counter document (one doc per counter ID to prevent contention and merge overwrites).",
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "description": "Monotonic server-validated engagement counter (>= 1)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last recorded event"
+        }
+      },
+      "required": ["count", "updatedAt"]
+    },
+    "AnalyticsItem": {
+      "title": "AnalyticsItem",
+      "description": "Per-item engagement counter document (one doc per item + metric so plays and downloads never overwrite each other).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "Content domain",
+          "enum": ["video", "surah", "khatmah", "tahajjud"]
+        },
+        "metric": {
+          "type": "string",
+          "description": "Interaction type",
+          "enum": ["play", "download"]
+        },
+        "refId": {
+          "type": "string",
+          "description": "Canonical item identifier (video doc ID, surah number 1..114, 'full', or SoundCloud track ID)",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "title": {
+          "type": "string",
+          "description": "Display label captured at interaction time",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "count": {
+          "type": "integer",
+          "description": "Monotonic server-validated counter (>= 1)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last recorded event"
+        }
+      },
+      "required": ["kind", "metric", "refId", "title", "count", "updatedAt"]
     }
   },
   "firestore": {
@@ -494,6 +550,18 @@
         "$ref": "#/entities/PublishedAnswer"
       },
       "description": "Publicly readable answered Q&A entries (zero PII). Writes strictly restricted to authorized admins."
+    },
+    "/analyticsTotals/{counterId}": {
+      "schema": {
+        "$ref": "#/entities/AnalyticsTotal"
+      },
+      "description": "Global platform engagement totals (videoPlays, surahPlays, surahDownloads, khatmahDownloads, tahajjudPlays). Publicly increment-only (+1); readable strictly by authorized admins."
+    },
+    "/analyticsItems/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/AnalyticsItem"
+      },
+      "description": "Per-item engagement counts (lessons, Quran surahs, full Khatmah downloads, Tahajjud tracks). Publicly increment-only (+1); readable and deletable strictly by authorized admins."
     }
   }
 }

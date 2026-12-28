@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
+  AlertCircle,
   CheckCircle2,
   ExternalLink,
   Pencil,
@@ -69,7 +70,8 @@ export function AdminVideos() {
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<VideoRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -82,6 +84,9 @@ export function AdminVideos() {
       ]);
       setVideos(vids);
       setSeriesList(sers);
+      setLoadError(null);
+    } catch {
+      setLoadError('تعذّر جلب قائمة الفيديوهات من قاعدة البيانات. يرجى المحاولة مرة أخرى.');
     } finally {
       setLoading(false);
     }
@@ -97,6 +102,20 @@ export function AdminVideos() {
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!modalOpen && !deleteTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (deleteTarget && !deleting) {
+        setDeleteTarget(null);
+      } else if (modalOpen && !saving) {
+        setModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modalOpen, deleteTarget, saving, deleting]);
 
   const seriesMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -135,9 +154,9 @@ export function AdminVideos() {
     setModalOpen(true);
   };
 
-  const showNotice = (msg: string) => {
-    setFeedback(msg);
-    setTimeout(() => setFeedback((cur) => (cur === msg ? null : cur)), 4000);
+  const showNotice = (text: string, type: 'success' | 'error' = 'success') => {
+    setFeedback({ text, type });
+    setTimeout(() => setFeedback((cur) => (cur?.text === text ? null : cur)), 4500);
   };
 
   const handleSubmit = async (e: FormEvent, overrideStatus?: ContentStatus) => {
@@ -173,7 +192,7 @@ export function AdminVideos() {
         thumbnailUrl: finalThumb.slice(0, BLUEPRINT_LIMITS.THUMB_URL_MAX),
         category: form.category,
         seriesId: form.seriesId,
-        episodeOrder: Number(form.episodeOrder) || 0,
+        episodeOrder: Math.max(0, Math.min(BLUEPRINT_LIMITS.ORDER_MAX, Math.floor(Number(form.episodeOrder) || 0))),
         publicationDate: form.publicationDate || todayIsoDate(),
         status: finalStatus,
         featured: form.featured,
@@ -219,7 +238,7 @@ export function AdminVideos() {
       );
       showNotice(nextStatus === 'published' ? 'أصبح الفيديو منشورًا للزوار.' : 'تم تحويل الفيديو إلى مسودة خاصة.');
     } catch {
-      showNotice('تعذّر تغيير حالة النشر.');
+      showNotice('تعذّر تغيير حالة النشر.', 'error');
     }
   };
 
@@ -245,7 +264,7 @@ export function AdminVideos() {
         prev.map((v) => (v.id === video.id ? { ...v, featured: nextFeatured } : v)),
       );
     } catch {
-      showNotice('تعذّر تحديث التمييز.');
+      showNotice('تعذّر تحديث التمييز.', 'error');
     }
   };
 
@@ -258,7 +277,7 @@ export function AdminVideos() {
       setDeleteTarget(null);
       showNotice('تم حذف الفيديو.');
     } catch {
-      showNotice('تعذّر حذف الفيديو.');
+      showNotice('تعذّر حذف الفيديو.', 'error');
     } finally {
       setDeleting(false);
     }
@@ -294,10 +313,30 @@ export function AdminVideos() {
         </button>
       </div>
 
+      {loadError && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-[#935649]/35 bg-[#935649]/10 px-4 py-3 text-sm text-[#7B4539]"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{loadError}</span>
+        </div>
+      )}
+
       {feedback && (
-        <div className="flex items-center gap-2 rounded-lg border border-[#355442]/30 bg-[#355442]/10 px-4 py-3 text-sm font-medium text-[#11241B]">
-          <CheckCircle2 className="h-4 w-4 text-[#234334]" />
-          <span>{feedback}</span>
+        <div
+          className={`flex items-center gap-2 rounded-lg border px-4 py-3 text-sm font-medium ${
+            feedback.type === 'error'
+              ? 'border-[#935649]/35 bg-[#935649]/10 text-[#7B4539]'
+              : 'border-[#355442]/30 bg-[#355442]/10 text-[#11241B]'
+          }`}
+        >
+          {feedback.type === 'error' ? (
+            <AlertCircle className="h-4 w-4 shrink-0 text-[#935649]" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#234334]" />
+          )}
+          <span>{feedback.text}</span>
         </div>
       )}
 
@@ -410,6 +449,7 @@ export function AdminVideos() {
                           type="button"
                           onClick={() => void toggleFeatured(video)}
                           title={video.featured ? 'إزالة من المختارات' : 'تمييز في الرئيسية'}
+                          aria-label={video.featured ? 'إزالة من المختارات' : 'تمييز في الرئيسية'}
                           className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
                             video.featured
                               ? 'text-[#B5945B] hover:bg-[#B5945B]/10'
@@ -422,7 +462,9 @@ export function AdminVideos() {
                           <Link
                             to={`/video/${video.id}`}
                             target="_blank"
+                            rel="noopener noreferrer"
                             title="معاينة في الموقع"
+                            aria-label="معاينة في الموقع"
                             className="flex h-8 w-8 items-center justify-center rounded-md text-[#526058] hover:bg-[#F2EFE9] hover:text-[#11241B]"
                           >
                             <ExternalLink className="h-4 w-4" />
@@ -432,6 +474,7 @@ export function AdminVideos() {
                           type="button"
                           onClick={() => openEditModal(video)}
                           title="تعديل"
+                          aria-label={`تعديل ${video.title}`}
                           className="flex h-8 w-8 items-center justify-center rounded-md text-[#355442] hover:bg-[#F2EFE9]"
                         >
                           <Pencil className="h-4 w-4" />
@@ -440,6 +483,7 @@ export function AdminVideos() {
                           type="button"
                           onClick={() => setDeleteTarget(video)}
                           title="حذف"
+                          aria-label={`حذف ${video.title}`}
                           className="flex h-8 w-8 items-center justify-center rounded-md text-[#935649] hover:bg-[#935649]/10"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -456,16 +500,28 @@ export function AdminVideos() {
 
       {/* Add / Edit Video Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/55 p-4 sm:py-10">
-          <div className="w-full max-w-2xl rounded-2xl border border-[#E5E0D6] bg-white shadow-xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={editingId ? 'تعديل الفيديو' : 'إضافة فيديو جديد'}
+          onClick={() => {
+            if (!saving) setModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/55 p-4 sm:py-10"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl rounded-2xl border border-[#E5E0D6] bg-white shadow-xl"
+          >
             <div className="flex items-center justify-between border-b border-[#E5E0D6] px-6 py-4">
               <h2 className="font-display text-2xl font-bold text-[#11241B]">
                 {editingId ? 'تعديل الفيديو' : 'إضافة فيديو جديد'}
               </h2>
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => setModalOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-md text-[#526058] hover:bg-[#F2EFE9]"
+                className="flex h-9 w-9 items-center justify-center rounded-md text-[#526058] hover:bg-[#F2EFE9] disabled:opacity-50"
                 aria-label="إغلاق"
               >
                 <X className="h-5 w-5" />
@@ -515,9 +571,19 @@ export function AdminVideos() {
                     {parsedYouTube.valid ? (
                       <div className="flex flex-col gap-3 rounded-lg border border-[#355442]/25 bg-[#FAF8F4] p-3 sm:flex-row sm:items-center">
                         <img
-                          src={form.thumbnailUrl.trim() || parsedYouTube.thumbnailUrl}
+                          src={
+                            form.thumbnailUrl.trim() && /^https?:\/\//i.test(form.thumbnailUrl.trim())
+                              ? form.thumbnailUrl.trim()
+                              : parsedYouTube.thumbnailUrl
+                          }
                           alt="معاينة الصورة المصغرة"
                           referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const img = e.currentTarget;
+                            if (img.src !== parsedYouTube.thumbnailUrl) {
+                              img.src = parsedYouTube.thumbnailUrl;
+                            }
+                          }}
                           className="aspect-video w-full shrink-0 rounded object-cover sm:w-36"
                         />
                         <div className="min-w-0 text-xs leading-relaxed text-[#37413C]">
@@ -696,8 +762,19 @@ export function AdminVideos() {
 
       {/* Safe Delete Confirmation Modal */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[#E5E0D6] bg-white p-6 shadow-xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="تأكيد حذف الفيديو"
+          onClick={() => {
+            if (!deleting) setDeleteTarget(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-[#E5E0D6] bg-white p-6 shadow-xl"
+          >
             <h2 className="font-display text-2xl font-bold text-[#11241B]">تأكيد حذف الفيديو</h2>
             <p className="mt-2 text-sm leading-relaxed text-[#526058]">
               هل أنت متأكد من حذف «{deleteTarget.title}»؟ لا يمكن التراجع عن هذا الإجراء.
@@ -705,8 +782,9 @@ export function AdminVideos() {
             <div className="mt-6 flex items-center justify-end gap-3">
               <button
                 type="button"
+                disabled={deleting}
                 onClick={() => setDeleteTarget(null)}
-                className="h-10 rounded-md border border-[#D4CCC0] px-4 text-sm font-medium"
+                className="h-10 rounded-md border border-[#D4CCC0] px-4 text-sm font-medium text-[#171C19] hover:bg-[#F2EFE9] disabled:opacity-50"
               >
                 إلغاء
               </button>

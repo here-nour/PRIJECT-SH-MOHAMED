@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowDown,
   ArrowUp,
   CheckCircle2,
@@ -55,7 +56,8 @@ export function AdminSeries() {
   const [seriesList, setSeriesList] = useState<SeriesRecord[]>([]);
   const [videos, setVideos] = useState<VideoRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -71,9 +73,9 @@ export function AdminSeries() {
   const [deleteTarget, setDeleteTarget] = useState<SeriesRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const showNotice = (msg: string) => {
-    setFeedback(msg);
-    setTimeout(() => setFeedback((cur) => (cur === msg ? null : cur)), 4000);
+  const showNotice = (text: string, type: 'success' | 'error' = 'success') => {
+    setFeedback({ text, type });
+    setTimeout(() => setFeedback((cur) => (cur?.text === text ? null : cur)), 4500);
   };
 
   const loadData = async () => {
@@ -85,6 +87,9 @@ export function AdminSeries() {
       ]);
       setSeriesList(sers);
       setVideos(vids);
+      setLoadError(null);
+    } catch {
+      setLoadError('تعذّر جلب السلاسل العلمية من قاعدة البيانات. يرجى المحاولة مرة أخرى.');
     } finally {
       setLoading(false);
     }
@@ -95,11 +100,30 @@ export function AdminSeries() {
   }, []);
 
   useEffect(() => {
-    if (searchParams.get('new') === '1') {
-      openCreateModal();
+    if (!loading && searchParams.get('new') === '1') {
+      setEditingId(null);
+      setForm({ ...EMPTY_FORM, order: seriesList.length + 1 });
+      setFormError(null);
+      setModalOpen(true);
       setSearchParams({}, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [loading, searchParams, seriesList.length, setSearchParams]);
+
+  useEffect(() => {
+    if (!modalOpen && !managingSeries && !deleteTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (deleteTarget && !deleting) {
+        setDeleteTarget(null);
+      } else if (managingSeries && !savingOrder) {
+        setManagingSeries(null);
+      } else if (modalOpen && !saving) {
+        setModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modalOpen, managingSeries, deleteTarget, saving, savingOrder, deleting]);
 
   const openCreateModal = () => {
     setEditingId(null);
@@ -140,6 +164,12 @@ export function AdminSeries() {
       return;
     }
 
+    const trimmedCover = form.coverUrl.trim();
+    if (trimmedCover && !/^https?:\/\/.+/i.test(trimmedCover)) {
+      setFormError('يجب أن يبدأ رابط صورة الغلاف بـ https:// أو http://.');
+      return;
+    }
+
     const finalStatus = overrideStatus ?? form.status;
     setSaving(true);
     try {
@@ -147,11 +177,11 @@ export function AdminSeries() {
         title: form.title.trim().slice(0, BLUEPRINT_LIMITS.TITLE_MAX),
         slug: createSlug(form.title),
         description: form.description.trim().slice(0, BLUEPRINT_LIMITS.DESCRIPTION_MAX),
-        coverUrl: form.coverUrl.trim(),
+        coverUrl: trimmedCover,
         category: form.category,
         status: finalStatus,
         featured: form.featured,
-        order: Number(form.order) || 0,
+        order: Math.max(0, Math.min(BLUEPRINT_LIMITS.ORDER_MAX, Math.floor(Number(form.order) || 0))),
       };
       if (editingId) {
         await updateSeriesAdmin(editingId, payload);
@@ -189,7 +219,7 @@ export function AdminSeries() {
       await loadData();
       setManagingSeries(null);
     } catch {
-      showNotice('تعذّر حفظ ترتيب الحلقات.');
+      showNotice('تعذّر حفظ ترتيب الحلقات.', 'error');
     } finally {
       setSavingOrder(false);
     }
@@ -225,7 +255,7 @@ export function AdminSeries() {
       setSelectedVideoToAdd('');
       showNotice('أُضيف الفيديو إلى السلسلة.');
     } catch {
-      showNotice('تعذّر إضافة الفيديو إلى السلسلة.');
+      showNotice('تعذّر إضافة الفيديو إلى السلسلة.', 'error');
     }
   };
 
@@ -254,7 +284,7 @@ export function AdminSeries() {
       );
       showNotice('أُزيل الفيديو من السلسلة (لم يُحذف من المكتبة).');
     } catch {
-      showNotice('تعذّر إزالة الفيديو من السلسلة.');
+      showNotice('تعذّر إزالة الفيديو من السلسلة.', 'error');
     }
   };
 
@@ -267,7 +297,7 @@ export function AdminSeries() {
       showNotice('تم حذف السلسلة العلمية.');
       await loadData();
     } catch {
-      showNotice('تعذّر حذف السلسلة العلمية.');
+      showNotice('تعذّر حذف السلسلة العلمية.', 'error');
     } finally {
       setDeleting(false);
     }
@@ -297,10 +327,30 @@ export function AdminSeries() {
         </button>
       </div>
 
+      {loadError && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-[#935649]/35 bg-[#935649]/10 px-4 py-3 text-sm text-[#7B4539]"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{loadError}</span>
+        </div>
+      )}
+
       {feedback && (
-        <div className="flex items-center gap-2 rounded-lg border border-[#355442]/30 bg-[#355442]/10 px-4 py-3 text-sm font-medium text-[#11241B]">
-          <CheckCircle2 className="h-4 w-4 text-[#234334]" />
-          <span>{feedback}</span>
+        <div
+          className={`flex items-center gap-2 rounded-lg border px-4 py-3 text-sm font-medium ${
+            feedback.type === 'error'
+              ? 'border-[#935649]/35 bg-[#935649]/10 text-[#7B4539]'
+              : 'border-[#355442]/30 bg-[#355442]/10 text-[#11241B]'
+          }`}
+        >
+          {feedback.type === 'error' ? (
+            <AlertCircle className="h-4 w-4 shrink-0 text-[#935649]" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#234334]" />
+          )}
+          <span>{feedback.text}</span>
         </div>
       )}
 
@@ -386,7 +436,9 @@ export function AdminSeries() {
                       <Link
                         to={`/series/${series.id}`}
                         target="_blank"
+                        rel="noopener noreferrer"
                         title="عرض في الموقع"
+                        aria-label={`عرض سلسلة ${series.title} في الموقع`}
                         className="flex h-8 w-8 items-center justify-center rounded-md text-[#526058] hover:bg-white"
                       >
                         <ExternalLink className="h-4 w-4" />
@@ -396,6 +448,7 @@ export function AdminSeries() {
                       type="button"
                       onClick={() => openEditModal(series)}
                       title="تعديل"
+                      aria-label={`تعديل ${series.title}`}
                       className="flex h-8 w-8 items-center justify-center rounded-md text-[#355442] hover:bg-white"
                     >
                       <Pencil className="h-4 w-4" />
@@ -404,6 +457,7 @@ export function AdminSeries() {
                       type="button"
                       onClick={() => setDeleteTarget(series)}
                       title="حذف"
+                      aria-label={`حذف ${series.title}`}
                       className="flex h-8 w-8 items-center justify-center rounded-md text-[#935649] hover:bg-[#935649]/10"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -418,16 +472,29 @@ export function AdminSeries() {
 
       {/* Create / Edit Series Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/55 p-4 sm:py-10">
-          <div className="w-full max-w-xl rounded-2xl border border-[#E5E0D6] bg-white shadow-xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={editingId ? 'تعديل السلسلة العلمية' : 'إنشاء سلسلة علمية جديدة'}
+          onClick={() => {
+            if (!saving) setModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/55 p-4 sm:py-10"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl rounded-2xl border border-[#E5E0D6] bg-white shadow-xl"
+          >
             <div className="flex items-center justify-between border-b border-[#E5E0D6] px-6 py-4">
               <h2 className="font-display text-2xl font-bold text-[#11241B]">
                 {editingId ? 'تعديل السلسلة العلمية' : 'إنشاء سلسلة علمية جديدة'}
               </h2>
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => setModalOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-md text-[#526058] hover:bg-[#F2EFE9]"
+                aria-label="إغلاق"
+                className="flex h-9 w-9 items-center justify-center rounded-md text-[#526058] hover:bg-[#F2EFE9] disabled:opacity-50"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -448,6 +515,7 @@ export function AdminSeries() {
                   id="series-title"
                   type="text"
                   required
+                  maxLength={BLUEPRINT_LIMITS.TITLE_MAX}
                   value={form.title}
                   onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
                   className="mt-1.5 h-11 w-full rounded-md border border-[#D4CCC0] px-3.5 text-sm focus:border-[#355442] focus:outline-none"
@@ -461,6 +529,7 @@ export function AdminSeries() {
                 <textarea
                   id="series-desc"
                   rows={4}
+                  maxLength={BLUEPRINT_LIMITS.DESCRIPTION_MAX}
                   value={form.description}
                   onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
                   className="mt-1.5 w-full rounded-md border border-[#D4CCC0] p-3 text-sm leading-relaxed focus:border-[#355442] focus:outline-none"
@@ -519,8 +588,9 @@ export function AdminSeries() {
               <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#E5E0D6] pt-5">
                 <button
                   type="button"
+                  disabled={saving}
                   onClick={() => setModalOpen(false)}
-                  className="h-10 rounded-md border border-[#D4CCC0] px-5 text-sm font-medium"
+                  className="h-10 rounded-md border border-[#D4CCC0] px-5 text-sm font-medium text-[#171C19] hover:bg-[#F2EFE9] disabled:opacity-50"
                 >
                   إلغاء
                 </button>
@@ -528,7 +598,7 @@ export function AdminSeries() {
                   type="button"
                   disabled={saving}
                   onClick={(e) => void handleSaveSeries(e, 'draft')}
-                  className="h-10 rounded-md border border-[#935649] px-5 text-sm font-semibold text-[#935649] hover:bg-[#935649]/10"
+                  className="h-10 rounded-md border border-[#935649] px-5 text-sm font-semibold text-[#935649] hover:bg-[#935649]/10 disabled:opacity-60"
                 >
                   حفظ كمسودة
                 </button>
@@ -536,7 +606,7 @@ export function AdminSeries() {
                   type="button"
                   disabled={saving}
                   onClick={(e) => void handleSaveSeries(e, 'published')}
-                  className="h-10 rounded-md bg-[#11241B] px-6 text-sm font-semibold text-[#FCF1E5] hover:bg-[#173024]"
+                  className="h-10 rounded-md bg-[#11241B] px-6 text-sm font-semibold text-[#FCF1E5] hover:bg-[#173024] disabled:opacity-60"
                 >
                   {saving ? 'جارٍ الحفظ...' : 'حفظ ونشر'}
                 </button>
@@ -548,8 +618,19 @@ export function AdminSeries() {
 
       {/* Episode Reorder & Assignment Modal */}
       {managingSeries && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/55 p-4 sm:py-10">
-          <div className="w-full max-w-2xl rounded-2xl border border-[#E5E0D6] bg-white shadow-xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`ترتيب حلقات ${managingSeries.title}`}
+          onClick={() => {
+            if (!savingOrder) setManagingSeries(null);
+          }}
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/55 p-4 sm:py-10"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl rounded-2xl border border-[#E5E0D6] bg-white shadow-xl"
+          >
             <div className="flex items-center justify-between border-b border-[#E5E0D6] px-6 py-4">
               <div>
                 <h2 className="font-display text-2xl font-bold text-[#11241B]">
@@ -559,8 +640,10 @@ export function AdminSeries() {
               </div>
               <button
                 type="button"
+                disabled={savingOrder}
                 onClick={() => setManagingSeries(null)}
-                className="flex h-9 w-9 items-center justify-center rounded-md text-[#526058] hover:bg-[#F2EFE9]"
+                aria-label="إغلاق"
+                className="flex h-9 w-9 items-center justify-center rounded-md text-[#526058] hover:bg-[#F2EFE9] disabled:opacity-50"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -617,6 +700,7 @@ export function AdminSeries() {
                             disabled={idx === 0}
                             onClick={() => moveEpisode(idx, -1)}
                             title="تقديم للأعلى"
+                            aria-label={`تقديم ${ep.title} للأعلى`}
                             className="flex h-8 w-8 items-center justify-center rounded border border-[#D4CCC0] text-[#11241B] disabled:opacity-30"
                           >
                             <ArrowUp className="h-4 w-4" />
@@ -626,6 +710,7 @@ export function AdminSeries() {
                             disabled={idx === orderedEpisodeIds.length - 1}
                             onClick={() => moveEpisode(idx, 1)}
                             title="تأخير للأسفل"
+                            aria-label={`تأخير ${ep.title} للأسفل`}
                             className="flex h-8 w-8 items-center justify-center rounded border border-[#D4CCC0] text-[#11241B] disabled:opacity-30"
                           >
                             <ArrowDown className="h-4 w-4" />
@@ -634,6 +719,7 @@ export function AdminSeries() {
                             type="button"
                             onClick={() => void detachVideoFromSeries(vidId)}
                             title="إزالة من السلسلة"
+                            aria-label={`إزالة ${ep.title} من السلسلة`}
                             className="flex h-8 w-8 items-center justify-center rounded text-[#935649] hover:bg-[#935649]/10"
                           >
                             <Trash2 className="h-4 w-4" />
@@ -648,8 +734,9 @@ export function AdminSeries() {
               <div className="flex items-center justify-end gap-3 border-t border-[#E5E0D6] pt-4">
                 <button
                   type="button"
+                  disabled={savingOrder}
                   onClick={() => setManagingSeries(null)}
-                  className="h-10 rounded-md border border-[#D4CCC0] px-5 text-sm font-medium"
+                  className="h-10 rounded-md border border-[#D4CCC0] px-5 text-sm font-medium text-[#171C19] hover:bg-[#F2EFE9] disabled:opacity-50"
                 >
                   إغلاق
                 </button>
@@ -669,8 +756,19 @@ export function AdminSeries() {
 
       {/* Safe Delete Confirmation Modal */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[#E5E0D6] bg-white p-6 shadow-xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="تأكيد حذف السلسلة"
+          onClick={() => {
+            if (!deleting) setDeleteTarget(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-[#E5E0D6] bg-white p-6 shadow-xl"
+          >
             <h2 className="font-display text-2xl font-bold text-[#11241B]">تأكيد حذف السلسلة</h2>
             <p className="mt-2 text-sm leading-relaxed text-[#526058]">
               سيؤدي حذف «{deleteTarget.title}» إلى فصل الحلقات المرتبطة بها فقط دون حذف الفيديوهات نفسها من المكتبة.
@@ -678,8 +776,9 @@ export function AdminSeries() {
             <div className="mt-6 flex items-center justify-end gap-3">
               <button
                 type="button"
+                disabled={deleting}
                 onClick={() => setDeleteTarget(null)}
-                className="h-10 rounded-md border border-[#D4CCC0] px-4 text-sm font-medium"
+                className="h-10 rounded-md border border-[#D4CCC0] px-4 text-sm font-medium text-[#171C19] hover:bg-[#F2EFE9] disabled:opacity-50"
               >
                 إلغاء
               </button>

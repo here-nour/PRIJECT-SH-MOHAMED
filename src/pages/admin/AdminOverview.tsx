@@ -1,18 +1,35 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Download, Film, Layers, MessageSquare, Plus, Settings } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BarChart3,
+  CheckCircle2,
+  Download,
+  Film,
+  Layers,
+  MessageSquare,
+  Plus,
+  Settings,
+} from 'lucide-react';
 import {
   fetchAllSeriesAdmin,
   fetchAllVideosAdmin,
+  fetchPublicLibrary,
   importOfficialSeriesAdmin,
+  importOfficialStandaloneVideosAdmin,
 } from '../../services/contentService';
-import { OFFICIAL_YOUTUBE_CATALOG } from '../../data/officialYouTubeCatalog';
+import {
+  OFFICIAL_LATEST_STANDALONE_VIDEOS,
+  OFFICIAL_YOUTUBE_CATALOG,
+} from '../../data/officialYouTubeCatalog';
 import type { SeriesRecord, VideoRecord } from '../../types/content';
 import { CATEGORY_LABELS, formatArabicDate } from '../../lib/text';
 
 export function AdminOverview() {
   const [videos, setVideos] = useState<VideoRecord[]>([]);
   const [seriesList, setSeriesList] = useState<SeriesRecord[]>([]);
+  const [publicCounts, setPublicCounts] = useState<{ videos: number; series: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [importingKey, setImportingKey] = useState<string | null>(null);
@@ -21,12 +38,16 @@ export function AdminOverview() {
   const loadOverview = async () => {
     setLoading(true);
     try {
-      const [vids, sers] = await Promise.all([
+      const [vids, sers, pub] = await Promise.all([
         fetchAllVideosAdmin(),
         fetchAllSeriesAdmin(),
+        fetchPublicLibrary().catch(() => null),
       ]);
       setVideos(vids);
       setSeriesList(sers);
+      if (pub) {
+        setPublicCounts({ videos: pub.videos.length, series: pub.series.length });
+      }
       setError(null);
     } catch {
       setError('تعذّر جلب الإحصاءات من قاعدة البيانات.');
@@ -39,36 +60,56 @@ export function AdminOverview() {
     void loadOverview();
   }, []);
 
-  const handleImportSeries = async (playlistId: string | 'all') => {
+  const handleImportSeries = async (playlistId: string | 'all' | 'standalone') => {
     setImportingKey(playlistId);
     setImportNotice(null);
     setError(null);
     try {
-      const existingVideoIds = new Set(videos.map((v) => v.youtubeVideoId));
-      const existingSeriesIds = new Set(seriesList.map((s) => s.id));
-      const targets =
-        playlistId === 'all'
-          ? OFFICIAL_YOUTUBE_CATALOG
-          : OFFICIAL_YOUTUBE_CATALOG.filter((c) => c.playlistId === playlistId);
+      // Always re-read fresh existing Firestore IDs right before importing so running twice
+      // or across open tabs can never overwrite edits or create duplicate records.
+      const [freshVideos, freshSeries] = await Promise.all([
+        fetchAllVideosAdmin(),
+        fetchAllSeriesAdmin(),
+      ]);
+      const existingVideoIds = new Set(freshVideos.map((v) => v.youtubeVideoId));
+      const existingDocIds = new Set(freshVideos.map((v) => v.id));
+      const existingSeriesIds = new Set(freshSeries.map((s) => s.id));
 
       let totalSeries = 0;
       let totalVideos = 0;
-      for (let i = 0; i < targets.length; i += 1) {
-        const res = await importOfficialSeriesAdmin(
-          targets[i],
-          OFFICIAL_YOUTUBE_CATALOG.findIndex((c) => c.playlistId === targets[i].playlistId) + 1,
-          existingVideoIds,
-          existingSeriesIds,
-        );
-        totalSeries += res.seriesCreated;
-        totalVideos += res.videosCreated;
+      let totalSkipped = 0;
+
+      if (playlistId !== 'standalone') {
+        const targets =
+          playlistId === 'all'
+            ? OFFICIAL_YOUTUBE_CATALOG
+            : OFFICIAL_YOUTUBE_CATALOG.filter((c) => c.playlistId === playlistId);
+
+        for (let i = 0; i < targets.length; i += 1) {
+          const res = await importOfficialSeriesAdmin(
+            targets[i],
+            OFFICIAL_YOUTUBE_CATALOG.findIndex((c) => c.playlistId === targets[i].playlistId) + 1,
+            existingVideoIds,
+            existingSeriesIds,
+            existingDocIds,
+          );
+          totalSeries += res.seriesCreated;
+          totalVideos += res.videosCreated;
+          totalSkipped += res.skippedDuplicates;
+        }
+      }
+
+      if (playlistId === 'all' || playlistId === 'standalone') {
+        const stRes = await importOfficialStandaloneVideosAdmin(existingVideoIds, existingDocIds);
+        totalVideos += stRes.videosCreated;
+        totalSkipped += stRes.skippedDuplicates;
       }
 
       if (totalSeries === 0 && totalVideos === 0) {
-        setImportNotice('جميع السلاسل والمواد المختارة مستوردة بالفعل ولا توجد إضافات جديدة.');
+        setImportNotice('جميع السلاسل والمواد المختارة مستوردة بالفعل ولا توجد إضافات جديدة (لم يتم إنشاء أي تكرار).');
       } else {
         setImportNotice(
-          `تم الاستيراد بنجاح: ${totalSeries} سلسلة جديدة و${totalVideos} مادة مرئية من قناة الشيخ الرسمية.`,
+          `تم الاستيراد بنجاح: ${totalSeries} سلسلة جديدة و${totalVideos} مادة مرئية (تم تخطي ${totalSkipped} مادة موجودة مسبقًا بدون تكرار).`,
         );
       }
       await loadOverview();
@@ -83,12 +124,23 @@ export function AdminOverview() {
   const draftCount = videos.filter((v) => v.status === 'draft').length;
   const recentVideos = videos.slice(0, 6);
   const existingSeriesIdSet = new Set(seriesList.map((s) => s.id));
+  const existingVideoIdSet = new Set(videos.map((v) => v.youtubeVideoId));
+  const missingStandaloneCount = OFFICIAL_LATEST_STANDALONE_VIDEOS.filter(
+    (v) => !existingVideoIdSet.has(v.youtubeVideoId),
+  ).length;
+
+  const hasMismatch =
+    !loading &&
+    publicCounts !== null &&
+    (publishedCount !== publicCounts.videos || seriesList.filter((s) => s.status === 'published').length !== publicCounts.series);
+
+  const publishedSeriesCount = seriesList.filter((s) => s.status === 'published').length;
 
   const stats = [
-    { label: 'إجمالي الفيديوهات', value: videos.length },
-    { label: 'الفيديوهات المنشورة', value: publishedCount },
+    { label: 'إجمالي الفيديوهات (Firestore)', value: videos.length },
+    { label: 'الفيديوهات المنشورة (Firestore)', value: publishedCount },
     { label: 'المسودات (غير ظاهرة للزوار)', value: draftCount },
-    { label: 'السلاسل العلمية', value: seriesList.length },
+    { label: 'السلاسل العلمية (Firestore)', value: seriesList.length },
   ];
 
   return (
@@ -109,6 +161,38 @@ export function AdminOverview() {
           <span>إضافة فيديو جديد</span>
         </Link>
       </div>
+
+      {/* Live vs Firestore Mismatch Warning Banner */}
+      {hasMismatch && publicCounts && (
+        <div
+          role="alert"
+          className="flex flex-col gap-3 rounded-xl border border-[#C8AA76]/60 bg-[#C8AA76]/12 px-5 py-4 sm:flex-row sm:items-start sm:justify-between"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#7A5B21]" />
+            <div className="text-sm leading-relaxed text-[#11241B]">
+              <p className="font-bold">
+                تنبيه: عدد المحتوى في قاعدة البيانات (Firestore) يختلف عمّا يظهر للزوار حاليًا
+              </p>
+              <p className="mt-1 text-xs text-[#37413C] tabular-nums">
+                في Firestore حاليًا: <strong>{publishedCount}</strong> فيديو منشور و<strong>{publishedSeriesCount}</strong> سلسلة · بينما يظهر على الموقع العام حاليًا: <strong>{publicCounts.videos}</strong> فيديو و<strong>{publicCounts.series}</strong> سلسلة (يتم استكمال الفارق تلقائيًا من الكتالوج الرسمي وتحديثات يوتيوب).
+              </p>
+              <p className="mt-1 text-xs text-[#526058]">
+                استيراد الكل آمن ولا يكرر أي سجل موجود مسبقًا — وهو يجمع الـ {OFFICIAL_YOUTUBE_CATALOG.length} سلسلة + المواد المستقلة ({OFFICIAL_LATEST_STANDALONE_VIDEOS.length} مادة) لتصبح لوحة التحكم مطابقة للموقع العام.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={importingKey !== null || loading}
+            onClick={() => void handleImportSeries('all')}
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md bg-[#11241B] px-4 text-xs font-semibold text-[#FCF1E5] transition-colors hover:bg-[#173024] disabled:opacity-50"
+          >
+            <Download className="h-4 w-4" />
+            <span>{importingKey === 'all' ? 'جارٍ المزامنة...' : 'مزامنة الآن'}</span>
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-lg border border-[#935649]/30 bg-[#935649]/5 px-4 py-3 text-sm text-[#7B4539]">
@@ -146,22 +230,39 @@ export function AdminOverview() {
               استيراد السلاسل الرسمية من قناة يوتيوب
             </h2>
             <p className="mt-0.5 text-xs text-[#526058]">
-              سلاسل وحلقات حقيقية مستخرجة مباشرة من قناة «محمد جازية | القرآن والسنة». لن تتكرر المواد عند الضغط أكثر من مرة.
+              سلاسل وحلقات حقيقية مستخرجة مباشرة من قناة «محمد جازية | القرآن والسنة». الاستيراد آمن تمامًا ولن يكرر أي مادة عند الضغط أكثر من مرة.
             </p>
           </div>
-          <button
-            type="button"
-            disabled={importingKey !== null || loading}
-            onClick={() => void handleImportSeries('all')}
-            className="inline-flex h-10 items-center gap-2 rounded-md bg-[#11241B] px-5 text-xs font-semibold text-[#FCF1E5] transition-colors hover:bg-[#173024] disabled:opacity-50"
-          >
-            <Download className="h-4 w-4" />
-            <span>
-              {importingKey === 'all'
-                ? 'جارٍ الاستيراد...'
-                : `استيراد الكل (${OFFICIAL_YOUTUBE_CATALOG.length} سلسلة)`}
-            </span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {missingStandaloneCount > 0 && (
+              <button
+                type="button"
+                disabled={importingKey !== null || loading}
+                onClick={() => void handleImportSeries('standalone')}
+                className="inline-flex h-10 items-center gap-2 rounded-md border border-[#D4CCC0] bg-white px-4 text-xs font-semibold text-[#11241B] transition-colors hover:border-[#355442] disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>
+                  {importingKey === 'standalone'
+                    ? 'جارٍ الاستيراد...'
+                    : `استيراد المستقلة (${missingStandaloneCount})`}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={importingKey !== null || loading}
+              onClick={() => void handleImportSeries('all')}
+              className="inline-flex h-10 items-center gap-2 rounded-md bg-[#11241B] px-5 text-xs font-semibold text-[#FCF1E5] transition-colors hover:bg-[#173024] disabled:opacity-50"
+            >
+              <Download className="h-4 w-4" />
+              <span>
+                {importingKey === 'all'
+                  ? 'جارٍ الاستيراد...'
+                  : `استيراد الكل (${OFFICIAL_YOUTUBE_CATALOG.length} سلسلة + المستقلة)`}
+              </span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-px bg-[#E5E0D6] sm:grid-cols-2 lg:grid-cols-4">
@@ -198,7 +299,20 @@ export function AdminOverview() {
       </section>
 
       {/* Quick Actions */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <Link
+          to="/admin/analytics"
+          className="flex items-start gap-3.5 rounded-xl border border-[#C8AA76]/55 bg-[#FDF6E7] p-5 transition-colors hover:border-[#355442]"
+        >
+          <BarChart3 className="mt-0.5 h-5 w-5 shrink-0 text-[#7A5B21]" />
+          <div>
+            <p className="text-sm font-bold text-[#11241B]">الإحصائيات</p>
+            <p className="mt-1 text-xs leading-relaxed text-[#526058]">
+              تابع عدد الاستماعات والتحميلات لكل درس وسورة والختمة الكاملة.
+            </p>
+          </div>
+        </Link>
+
         <Link
           to="/admin/videos?new=1"
           className="flex items-start gap-3.5 rounded-xl border border-[#E5E0D6] bg-white p-5 transition-colors hover:border-[#355442]"
@@ -246,7 +360,7 @@ export function AdminOverview() {
           <div>
             <p className="text-sm font-bold text-[#11241B]">تعديل إعدادات الموقع</p>
             <p className="mt-1 text-xs leading-relaxed text-[#526058]">
-              حدّث نبذة المنصة والعناوين الرئيسية وروابط التواصل الاجتماعي.
+              حدّث نبذة المنصة والعناوين الرئيسية ودرس اليوم وروابط التواصل.
             </p>
           </div>
         </Link>
@@ -269,9 +383,9 @@ export function AdminOverview() {
           <div className="p-8 text-center text-sm text-[#526058]">جارٍ التحميل...</div>
         ) : recentVideos.length === 0 ? (
           <div className="p-10 text-center">
-            <p className="text-sm font-medium text-[#171C19]">لا توجد فيديوهات بعد</p>
+            <p className="text-sm font-medium text-[#171C19]">لا توجد فيديوهات في Firestore بعد</p>
             <p className="mt-1 text-xs text-[#526058]">
-              اضغط على «استيراد الكل» بالأعلى أو «إضافة فيديو جديد» لبدء نشر الدروس والمحاضرات والخطب.
+              اضغط على «استيراد الكل» بالأعلى لمزامنة المحتوى الرسمي، أو «إضافة فيديو جديد» لإضافة درس يدويًا.
             </p>
           </div>
         ) : (

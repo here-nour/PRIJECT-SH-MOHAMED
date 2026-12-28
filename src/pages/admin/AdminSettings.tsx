@@ -1,28 +1,88 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { CheckCircle2, Shield } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { BookOpen, CheckCircle2, Shield } from 'lucide-react';
 import { PRIMARY_ADMIN_EMAIL } from '../../config/admin';
 import { useSettings } from '../../context/SettingsContext';
-import { saveSiteSettingsAdmin } from '../../services/contentService';
-import { BLUEPRINT_LIMITS, type SiteSettings } from '../../types/content';
+import { fetchPublicLibrary, saveSiteSettingsAdmin } from '../../services/contentService';
+import {
+  encodeLessonOfDayOverride,
+  parseLessonOfDayOverride,
+} from '../../lib/lessonOfTheDay';
+import { normalizeArabic } from '../../lib/text';
+import { BLUEPRINT_LIMITS, type SiteSettings, type VideoRecord } from '../../types/content';
 
 export function AdminSettings() {
   const { settings, refreshSettings } = useSettings();
   const [form, setForm] = useState<SiteSettings>(settings);
+  const [allVideos, setAllVideos] = useState<VideoRecord[]>([]);
+  const [overrideVideoId, setOverrideVideoId] = useState('');
+  const [overrideDate, setOverrideDate] = useState('');
+  const [overrideFilter, setOverrideFilter] = useState('');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setForm(settings);
+    const parsed = parseLessonOfDayOverride(settings.featuredVideoId);
+    setOverrideVideoId(parsed?.videoId ?? '');
+    setOverrideDate(parsed?.date ?? '');
   }, [settings]);
+
+  const [overrideLoadError, setOverrideLoadError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchPublicLibrary()
+      .then((lib) => {
+        if (active) {
+          setAllVideos(lib.videos);
+          setOverrideLoadError(false);
+        }
+      })
+      .catch(() => {
+        if (active) setOverrideLoadError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const filteredOverrideVideos = useMemo(() => {
+    const q = normalizeArabic(overrideFilter);
+    const list = q
+      ? allVideos.filter((v) => normalizeArabic(v.title).includes(q))
+      : allVideos;
+    return list.slice(0, 80);
+  }, [allVideos, overrideFilter]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setSaving(true);
     setError(null);
     setFeedback(null);
+
+    const socialFields: Array<readonly [keyof SiteSettings, string]> = [
+      ['youtubeUrl', 'يوتيوب'],
+      ['telegramUrl', 'تيليجرام'],
+      ['whatsappUrl', 'واتساب'],
+      ['facebookUrl', 'فيسبوك'],
+      ['instagramUrl', 'إنستغرام'],
+      ['tiktokUrl', 'تيك توك'],
+    ];
+    for (const [key, label] of socialFields) {
+      const val = String(form[key] ?? '').trim();
+      if (val && !/^https?:\/\/.+/i.test(val)) {
+        setError(`رابط ${label} يجب أن يبدأ بـ https:// أو http://.`);
+        return;
+      }
+    }
+
+    setSaving(true);
     try {
-      await saveSiteSettingsAdmin(form);
+      const nextSettings: SiteSettings = {
+        ...form,
+        featuredVideoId: encodeLessonOfDayOverride(overrideVideoId, overrideDate),
+      };
+      await saveSiteSettingsAdmin(nextSettings);
       await refreshSettings();
       setFeedback('تم حفظ إعدادات المنصة وتحديث الموقع العام بنجاح.');
     } catch {
@@ -180,6 +240,99 @@ export function AdminSettings() {
               className="mt-1.5 h-11 w-full rounded-md border border-[#D4CCC0] px-3.5 text-sm focus:border-[#355442] focus:outline-none"
             />
           </div>
+        </section>
+
+        {/* Lesson of the Day Optional Manual Override */}
+        <section className="space-y-4 rounded-xl border border-[#E5E0D6] bg-white p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-bold text-[#11241B]">
+                <BookOpen className="h-4 w-4 text-[#C8AA76]" />
+                <span>درس اليوم (تخصيص اختياري)</span>
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-[#526058]">
+                في الوضع الافتراضي يختار الموقع درسًا مختلفًا تلقائيًا كل يوم عند منتصف الليل لجميع الزوار. يمكنك هنا اختيار مادة محددة ليوم بعينه أو تثبيتها يدويًا.
+              </p>
+            </div>
+            {(overrideVideoId || overrideDate) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOverrideVideoId('');
+                  setOverrideDate('');
+                  setOverrideFilter('');
+                }}
+                className="h-9 rounded-md border border-[#D4CCC0] bg-[#FAF8F4] px-3 text-xs font-semibold text-[#7B4539] hover:border-[#935649]"
+              >
+                العودة للاختيار التلقائي
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+            <div className="md:col-span-4">
+              <label htmlFor="lotd-filter" className="block text-xs font-semibold text-[#171C19]">
+                تصفية قائمة الدروس
+              </label>
+              <input
+                id="lotd-filter"
+                type="search"
+                value={overrideFilter}
+                onChange={(e) => setOverrideFilter(e.target.value)}
+                placeholder="ابحث بالعنوان..."
+                className="mt-1.5 h-10 w-full rounded-md border border-[#D4CCC0] px-3 text-sm focus:border-[#355442] focus:outline-none"
+              />
+            </div>
+
+            <div className="md:col-span-5">
+              <label htmlFor="lotd-video" className="block text-xs font-semibold text-[#171C19]">
+                الفيديو المميز يدويًا
+              </label>
+              <select
+                id="lotd-video"
+                value={overrideVideoId}
+                onChange={(e) => setOverrideVideoId(e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-md border border-[#D4CCC0] bg-white px-3 text-sm focus:border-[#355442] focus:outline-none"
+              >
+                <option value="">— اختيار تلقائي يومي —</option>
+                {overrideVideoId &&
+                  !filteredOverrideVideos.some((v) => v.id === overrideVideoId) && (
+                    <option value={overrideVideoId}>
+                      {allVideos.find((v) => v.id === overrideVideoId)?.title ?? overrideVideoId}
+                    </option>
+                  )}
+                {filteredOverrideVideos.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-3">
+              <label htmlFor="lotd-date" className="block text-xs font-semibold text-[#171C19]">
+                تاريخ محدد (اختياري)
+              </label>
+              <input
+                id="lotd-date"
+                type="date"
+                dir="ltr"
+                value={overrideDate}
+                onChange={(e) => setOverrideDate(e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-md border border-[#D4CCC0] px-3 text-sm focus:border-[#355442] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <p className="text-[11px] text-[#717D76]">
+            {overrideLoadError
+              ? 'تعذّر جلب قائمة الدروس حاليًا، ويمكنك الحفاظ على الإعداد الحالي أو إعادة تحميل الصفحة.'
+              : overrideVideoId
+                ? overrideDate
+                  ? `سيُعرض الفيديو المحدد يوم ${overrideDate} فقط، وفي باقي الأيام يعود للاختيار التلقائي.`
+                  : 'سيُعرض الفيديو المحدد طوال الوقت حتى تقوم بإلغائه أو تحديد تاريخ له.'
+                : 'مفعل حاليًا: الاختيار التلقائي اليومي.'}
+          </p>
         </section>
 
         {/* Official Social Media Links */}

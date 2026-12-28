@@ -49,6 +49,15 @@ export function getSocialItems(settings: SiteSettings): SocialItem[] {
   return items.filter((item) => item.url && /^https?:\/\//i.test(item.url));
 }
 
+export const SOCIAL_BRAND_CLASSES: Record<SocialItem['key'], string> = {
+  youtube: 'social-brand-youtube',
+  telegram: 'social-brand-telegram',
+  whatsapp: 'social-brand-whatsapp',
+  facebook: 'social-brand-facebook',
+  instagram: 'social-brand-instagram',
+  tiktok: 'social-brand-tiktok',
+};
+
 export function SocialIcon({
   name,
   className = 'h-5 w-5',

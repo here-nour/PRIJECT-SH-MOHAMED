@@ -182,6 +182,50 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAnalyticsCounterId(counterId) {
+      return counterId in [
+        'videoPlays',
+        'surahPlays',
+        'surahDownloads',
+        'khatmahDownloads',
+        'tahajjudPlays'
+      ];
+    }
+
+    function isValidAnalyticsTotal(data) {
+      let requiredKeys = ['count', 'updatedAt'];
+      return data.keys().hasAll(requiredKeys)
+        && data.keys().hasOnly(requiredKeys)
+        && data.count is int && data.count >= 1 && data.count <= 100000000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnalyticsItem(data) {
+      let requiredKeys = ['kind', 'metric', 'refId', 'title', 'count', 'updatedAt'];
+      return data.keys().hasAll(requiredKeys)
+        && data.keys().hasOnly(requiredKeys)
+        && data.kind in ['video', 'surah', 'khatmah', 'tahajjud']
+        && data.metric in ['play', 'download']
+        && (
+          (data.kind == 'video' && data.metric == 'play')
+          || (data.kind == 'tahajjud' && data.metric == 'play')
+          || (data.kind == 'surah' && data.metric in ['play', 'download'])
+          || (data.kind == 'khatmah' && data.metric == 'download' && data.refId == 'full')
+        )
+        && isValidId(data.refId) && data.refId.size() <= 100
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.count is int && data.count >= 1 && data.count <= 100000000
+        && data.updatedAt is timestamp;
+    }
+
+    function matchesAnalyticsItemId(itemId, data) {
+      return (data.kind == 'video' && data.metric == 'play' && itemId == 'vid_play_' + data.refId)
+        || (data.kind == 'surah' && data.metric == 'play' && itemId == 'surah_play_' + data.refId)
+        || (data.kind == 'surah' && data.metric == 'download' && itemId == 'surah_dl_' + data.refId)
+        || (data.kind == 'khatmah' && data.metric == 'download' && itemId == 'khatmah_dl_full')
+        || (data.kind == 'tahajjud' && data.metric == 'play' && itemId == 'tahajjud_play_' + data.refId);
+    }
+
     // ------------------------------------------------------------------
     // Videos Collection
     // ------------------------------------------------------------------
@@ -362,6 +406,55 @@ service cloud.firestore {
 
       allow delete: if isSignedIn()
         && isValidId(answerId)
+        && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Platform Analytics Totals (Admin read-only; public +1 increment only)
+    // ------------------------------------------------------------------
+    match /analyticsTotals/{counterId} {
+      allow get: if isValidAnalyticsCounterId(counterId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidAnalyticsCounterId(counterId)
+        && isValidAnalyticsTotal(incoming())
+        && incoming().count == 1
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidAnalyticsCounterId(counterId)
+        && isValidAnalyticsTotal(incoming())
+        && incoming().count == existing().count + 1
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['count', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Platform Analytics Per-Item Counters (Admin read/delete; public +1 only)
+    // ------------------------------------------------------------------
+    match /analyticsItems/{itemId} {
+      allow get: if isValidId(itemId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(itemId)
+        && isValidAnalyticsItem(incoming())
+        && matchesAnalyticsItemId(itemId, incoming())
+        && incoming().count == 1
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(itemId)
+        && isValidAnalyticsItem(incoming())
+        && matchesAnalyticsItemId(itemId, incoming())
+        && incoming().kind == existing().kind
+        && incoming().metric == existing().metric
+        && incoming().refId == existing().refId
+        && incoming().count == existing().count + 1
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['count', 'title', 'updatedAt']);
+
+      allow delete: if isSignedIn()
+        && isValidId(itemId)
         && isAdmin();
     }
   }

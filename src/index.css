@@ -3,6 +3,7 @@
 @theme {
   --font-sans: "Cairo", system-ui, -apple-system, sans-serif;
   --font-display: "Amiri", Georgia, serif;
+  --font-quran: "Amiri Quran", "Amiri", Georgia, serif;
 
   --color-forest-950: #0C1A13;
   --color-forest-900: #11241B;
@@ -57,6 +58,12 @@
   font-family: var(--font-display);
 }
 
+.font-quran {
+  font-family: var(--font-quran);
+  font-feature-settings: "kern" 1, "liga" 1, "ccmp" 1, "mark" 1, "mkmk" 1;
+  text-rendering: optimizeLegibility;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
@@ -86,37 +93,179 @@
   position: relative;
   overflow: hidden;
   background:
-    radial-gradient(ellipse 70% 60% at 15% 20%, rgba(88, 120, 99, 0.16) 0%, transparent 65%),
-    radial-gradient(ellipse 55% 55% at 85% 85%, rgba(181, 148, 91, 0.08) 0%, transparent 70%),
-    #11241B;
+    radial-gradient(ellipse 80% 65% at 22% 18%, rgba(88, 120, 99, 0.24) 0%, transparent 65%),
+    radial-gradient(ellipse 65% 60% at 84% 80%, rgba(200, 170, 118, 0.14) 0%, transparent 68%),
+    linear-gradient(155deg, #0c1b14 0%, #11241b 52%, #152e22 100%);
 }
 
+/* Slow drifting soft light pools — feathered gradients with zero GPU blur filter cost */
 .hero-orb {
   position: absolute;
   border-radius: 9999px;
   pointer-events: none;
-  filter: blur(56px);
-  will-change: transform, opacity;
 }
 .hero-orb-1 {
-  top: -18%;
-  left: -8%;
-  width: 22rem;
-  height: 22rem;
-  background: radial-gradient(circle, rgba(123, 150, 131, 0.24) 0%, transparent 70%);
-  animation: orbDriftA 16s ease-in-out infinite alternate;
+  top: -28%;
+  left: -14%;
+  width: 38rem;
+  height: 38rem;
+  background: radial-gradient(circle, rgba(123, 150, 131, 0.28) 0%, rgba(123, 150, 131, 0.1) 38%, transparent 70%);
+  animation: orbDriftA 13s ease-in-out infinite alternate;
 }
 .hero-orb-2 {
-  bottom: -22%;
-  right: -6%;
-  width: 26rem;
-  height: 26rem;
-  background: radial-gradient(circle, rgba(200, 170, 118, 0.16) 0%, transparent 70%);
-  animation: orbDriftB 19s ease-in-out infinite alternate;
+  bottom: -30%;
+  right: -12%;
+  width: 40rem;
+  height: 40rem;
+  background: radial-gradient(circle, rgba(200, 170, 118, 0.18) 0%, rgba(200, 170, 118, 0.06) 40%, transparent 70%);
+  animation: orbDriftB 15s ease-in-out infinite alternate;
 }
-.hero-geo-spin {
-  animation: spinVerySlow 68s linear infinite;
+.hero-orb-3 {
+  top: 16%;
+  right: 24%;
+  width: 28rem;
+  height: 28rem;
+  background: radial-gradient(circle, rgba(200, 170, 118, 0.12) 0%, rgba(88, 120, 99, 0.06) 45%, transparent 72%);
+  animation: orbDriftC 17s ease-in-out infinite alternate;
+}
+
+/* Ultra-soft drifting sunbeams — feathered gradients without expensive blur rasterization */
+.hero-sunbeam {
+  position: absolute;
+  top: -35%;
+  bottom: -25%;
+  pointer-events: none;
+}
+.hero-sunbeam-1 {
+  left: 12%;
+  width: 28%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(252, 241, 229, 0.07) 50%,
+    transparent 100%
+  );
+  transform-origin: top center;
+  animation: sunbeamSweepA 14s ease-in-out infinite alternate;
+}
+.hero-sunbeam-2 {
+  right: 18%;
+  width: 24%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(200, 170, 118, 0.06) 50%,
+    transparent 100%
+  );
+  transform-origin: top center;
+  animation: sunbeamSweepB 18s ease-in-out infinite alternate;
+}
+
+/* Subtle organic noise texture for tactile archival richness */
+.hero-grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.035;
+  background-image: radial-gradient(rgba(252, 241, 229, 0.7) 0.7px, transparent 0.7px);
+  background-size: 22px 22px;
+}
+
+/* Continuous gliding luminous gold seam along bottom border of the hero */
+.hero-edge-glow {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 1.5px;
+  pointer-events: none;
+  overflow: hidden;
+}
+.hero-edge-glow::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 40%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(200, 170, 118, 0.78) 50%,
+    transparent 100%
+  );
+  animation: heroEdgeSweep 7.5s ease-in-out infinite;
   will-change: transform;
+}
+
+/* Soft breathing aura & graceful expanding arch ripple behind Sheikh's portrait */
+.hero-portrait-aura {
+  background: radial-gradient(
+    ellipse 62% 58% at 50% 42%,
+    rgba(200, 170, 118, 0.24) 0%,
+    rgba(88, 120, 99, 0.14) 48%,
+    transparent 76%
+  );
+  animation: auraBreath 6.5s ease-in-out infinite;
+}
+.hero-portrait-arch-ripple {
+  animation: archRipple 5.2s ease-out infinite;
+}
+.hero-portrait-arch-ripple-delay {
+  animation: archRipple 5.2s ease-out 2.6s infinite;
+}
+
+/* Museum alabaster arch vignette — isolated stacking context keeps mix-blend-multiply glitch-free */
+.portrait-arch-mat {
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse 84% 78% at 50% 40%, #ffffff 58%, #f4ede0 90%, #e9decb 100%);
+  box-shadow:
+    0 24px 48px -22px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+}
+
+/* Continuous gentle sheen glide across the primary ivory Quran CTA */
+.hero-tile-sheen {
+  position: relative;
+  overflow: hidden;
+}
+.hero-tile-sheen::after {
+  content: "";
+  position: absolute;
+  inset-block: -20%;
+  inset-inline-start: 0;
+  width: 46%;
+  background: linear-gradient(
+    110deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.56) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  transform: translate3d(280%, 0, 0) skewX(-16deg);
+  animation: heroTileSheenPass 6.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform;
+}
+
+/* Editorial underline reveal on the 3 open companion links */
+.hero-editorial-link {
+  position: relative;
+}
+.hero-editorial-link::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #c8aa76 50%, transparent);
+  transform: scaleX(0);
+  transform-origin: center;
+  opacity: 0;
+  transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease;
+}
+@media (hover: hover) {
+  .hero-editorial-link:hover::after {
+    transform: scaleX(1);
+    opacity: 0.85;
+  }
 }
 
 /* Smooth mobile & desktop interaction helpers */
@@ -198,22 +347,105 @@
 }
 @keyframes orbDriftA {
   0% {
-    transform: translate(0, 0) scale(1);
-    opacity: 0.7;
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.65;
   }
   100% {
-    transform: translate(36px, 26px) scale(1.12);
+    transform: translate3d(58px, 40px, 0) scale(1.18);
     opacity: 1;
   }
 }
 @keyframes orbDriftB {
   0% {
-    transform: translate(0, 0) scale(1);
-    opacity: 0.65;
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.62;
   }
   100% {
-    transform: translate(-32px, -22px) scale(1.14);
+    transform: translate3d(-54px, -36px, 0) scale(1.16);
+    opacity: 1;
+  }
+}
+@keyframes orbDriftC {
+  0% {
+    transform: translate3d(-24px, 14px, 0) scale(0.95);
+    opacity: 0.5;
+  }
+  100% {
+    transform: translate3d(38px, -24px, 0) scale(1.18);
+    opacity: 0.92;
+  }
+}
+@keyframes sunbeamSweepA {
+  0% {
+    transform: translate3d(-40px, 0, 0) rotate(-14deg) scaleX(0.95);
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(70px, 0, 0) rotate(-8deg) scaleX(1.12);
     opacity: 0.95;
+  }
+}
+@keyframes sunbeamSweepB {
+  0% {
+    transform: translate3d(35px, 0, 0) rotate(13deg) scaleX(0.92);
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(-60px, 0, 0) rotate(7deg) scaleX(1.1);
+    opacity: 0.88;
+  }
+}
+@keyframes heroEdgeSweep {
+  0% {
+    transform: translate3d(260%, 0, 0);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-120%, 0, 0);
+    opacity: 0;
+  }
+}
+@keyframes auraBreath {
+  0%, 100% {
+    transform: scale(0.94);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.95;
+  }
+}
+@keyframes archRipple {
+  0% {
+    transform: scale(0.99);
+    opacity: 0.48;
+  }
+  100% {
+    transform: scale(1.09);
+    opacity: 0;
+  }
+}
+@keyframes heroTileSheenPass {
+  0% {
+    transform: translate3d(280%, 0, 0) skewX(-16deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  40% {
+    transform: translate3d(-220%, 0, 0) skewX(-16deg);
+    opacity: 0.85;
+  }
+  41%, 100% {
+    transform: translate3d(-220%, 0, 0) skewX(-16deg);
+    opacity: 0;
   }
 }
 @keyframes spinVerySlow {
@@ -284,27 +516,29 @@
 @keyframes swipeInFromLeft {
   from {
     opacity: 0;
-    transform: translateX(-28px);
+    transform: translate3d(-44px, 0, 0) scale(0.988);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 @keyframes swipeInFromRight {
   from {
     opacity: 0;
-    transform: translateX(28px);
+    transform: translate3d(44px, 0, 0) scale(0.988);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
-.animate-enter,
-.page-transition {
+.animate-enter {
   animation: pageFadeRise 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.page-transition {
+  animation: pageFadeRise 380ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .animate-stagger-1 {
@@ -356,10 +590,10 @@
   animation: navPillPop 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .swipe-in-left {
-  animation: swipeInFromLeft 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: swipeInFromLeft 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .swipe-in-right {
-  animation: swipeInFromRight 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: swipeInFromRight 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Scroll-triggered reveal */
@@ -376,6 +610,33 @@
   transform: translateY(0);
 }
 
+/* Keep mobile hero silky-smooth and prevent WebKit/Blink half-tile clipping on portrait */
+@media (max-width: 767px) {
+  .hero-orb,
+  .hero-sunbeam,
+  .hero-portrait-aura,
+  .hero-portrait-arch-ripple,
+  .hero-portrait-arch-ripple-delay,
+  .hero-edge-glow::after,
+  .hero-tile-sheen::after,
+  .portrait-float,
+  .animate-portrait {
+    animation: none !important;
+    will-change: auto !important;
+    transform: none !important;
+  }
+  .hero-sunbeam,
+  .hero-portrait-arch-ripple,
+  .hero-portrait-arch-ripple-delay,
+  .hero-edge-glow::after,
+  .hero-tile-sheen::after {
+    display: none !important;
+  }
+  .hero-grain {
+    display: none !important;
+  }
+}
+
 /* Respect user motion preferences */
 @media (prefers-reduced-motion: reduce) {
   .animate-enter,
@@ -388,7 +649,12 @@
   .portrait-float,
   .hero-orb-1,
   .hero-orb-2,
-  .hero-geo-spin,
+  .hero-orb-3,
+  .hero-sunbeam-1,
+  .hero-sunbeam-2,
+  .hero-portrait-aura,
+  .hero-portrait-arch-ripple,
+  .hero-portrait-arch-ripple-delay,
   .pulse-ring,
   .mini-player-enter,
   .eq-bar,
@@ -399,7 +665,9 @@
   .swipe-in-right {
     animation: none !important;
   }
-  .btn-shimmer::after {
+  .btn-shimmer::after,
+  .hero-tile-sheen::after,
+  .hero-edge-glow::after {
     display: none !important;
   }
   .reveal-base {
@@ -519,6 +787,34 @@ html.dark .bg-\[\#935649\]\/10 {
 html.dark .bg-\[\#B5945B\]\/10 {
   background-color: rgba(200, 170, 118, 0.14);
 }
+html.dark .bg-\[\#C8AA76\]\/10,
+html.dark .bg-\[\#C8AA76\]\/12,
+html.dark .bg-\[\#C8AA76\]\/15 {
+  background-color: rgba(200, 170, 118, 0.14);
+}
+html.dark .bg-\[\#C8AA76\]\/20,
+html.dark .bg-\[\#C8AA76\]\/25 {
+  background-color: rgba(200, 170, 118, 0.22);
+}
+html.dark .bg-\[\#FAF6EE\],
+html.dark .bg-\[\#FAF5EB\] {
+  background-color: #0f1f18;
+}
+html.dark .bg-\[\#FDF6E7\] {
+  background-color: rgba(200, 170, 118, 0.14);
+}
+html.dark .text-\[\#6E4F16\],
+html.dark .text-\[\#52380B\],
+html.dark .text-\[\#5A3E0E\] {
+  color: #f0d7a4;
+}
+html.dark .hover\:bg-\[\#F5F1E8\]:hover {
+  background-color: #1b3227;
+}
+html.dark .hover\:bg-\[\#C8AA76\]\/20:hover,
+html.dark .hover\:bg-\[\#C8AA76\]\/25:hover {
+  background-color: rgba(200, 170, 118, 0.24);
+}
 
 /* Borders & dividers */
 html.dark .border-\[\#E5E0D6\],
@@ -526,8 +822,18 @@ html.dark .border-\[\#E5E0D6\]\/90 {
   border-color: #243b30;
 }
 html.dark .border-\[\#D4CCC0\],
-html.dark .border-\[\#C9C0B0\] {
+html.dark .border-\[\#C9C0B0\],
+html.dark .border-\[\#DFD5C3\],
+html.dark .border-\[\#E5DDD0\] {
   border-color: #2e4a3c;
+}
+html.dark .border-\[\#C8AA76\]\/40,
+html.dark .border-\[\#C8AA76\]\/30,
+html.dark .border-\[\#C8AA76\]\/45,
+html.dark .border-\[\#C8AA76\]\/50,
+html.dark .border-\[\#C8AA76\]\/55,
+html.dark .border-\[\#C8AA76\]\/60 {
+  border-color: rgba(200, 170, 118, 0.36);
 }
 html.dark .border-\[\#FAF8F4\] {
   border-color: #12211a;
@@ -550,7 +856,8 @@ html.dark .text-\[\#11241B\],
 html.dark .text-\[\#171C19\] {
   color: #f6efe4;
 }
-html.dark .text-\[\#37413C\] {
+html.dark .text-\[\#37413C\],
+html.dark .text-\[\#2C3A33\] {
   color: #d2dcd5;
 }
 html.dark .text-\[\#526058\] {
@@ -568,8 +875,19 @@ html.dark .text-\[\#935649\],
 html.dark .text-\[\#7B4539\] {
   color: #d69888;
 }
-html.dark .text-\[\#7A5B21\] {
+html.dark .text-\[\#6B7670\],
+html.dark .text-\[\#8A928D\] {
+  color: #8a9b90;
+}
+html.dark .text-\[\#7A5B21\],
+html.dark .text-\[\#7A5B21\]\/80 {
   color: #d9be8a;
+}
+html.dark .text-\[\#9B6D1B\] {
+  color: #e4c078;
+}
+html.dark .text-\[\#B5945B\] {
+  color: #dfc082;
 }
 
 /* Protect dark ink on intentionally light cream CTAs & badges */
@@ -581,6 +899,9 @@ html.dark .bg-\[\#F2E3D1\] * {
 }
 html.dark .bg-\[\#FCF1E5\]:hover {
   background-color: #f2e3d1;
+}
+html.dark .bg-\[\#C8AA76\] {
+  color: #11241b;
 }
 
 /* Keep intentionally dark buttons, active nav pills & search FAB visibly elevated */
@@ -644,8 +965,12 @@ html.dark textarea:focus {
 
 /* Hover states */
 html.dark .hover\:bg-\[\#FAF8F4\]:hover,
-html.dark .hover\:bg-\[\#F2EFE9\]:hover {
+html.dark .hover\:bg-\[\#F2EFE9\]:hover,
+html.dark .hover\:bg-white:hover {
   background-color: #1b3227;
+}
+html.dark .hover\:bg-\[\#B5945B\]\/10:hover {
+  background-color: rgba(200, 170, 118, 0.16);
 }
 html.dark .hover\:bg-\[\#EAE5DC\]\/70:hover,
 html.dark .hover\:bg-\[\#EAE5DC\]:hover {
@@ -670,5 +995,273 @@ html.dark {
 }
 html.dark .nav-link::after {
   background-color: #c8aa76;
+}
+
+/* ==========================================================================
+   Social Platform Brand Reveal — Smooth Liquid Fill & Soft Glow
+   ========================================================================== */
+
+.social-brand-youtube {
+  --brand-gradient: linear-gradient(135deg, #FF2A2A 0%, #CC0000 100%);
+  --brand-solid: #DC2626;
+  --brand-label-light: #B91C1C;
+  --brand-label-dark: #FF6B6B;
+  --brand-border: rgba(230, 33, 23, 0.48);
+  --brand-glow: rgba(230, 33, 23, 0.34);
+  --brand-tint-light: linear-gradient(135deg, rgba(255, 42, 42, 0.08) 0%, rgba(255, 255, 255, 0) 65%);
+  --brand-tint-dark: linear-gradient(135deg, rgba(255, 58, 58, 0.16) 0%, rgba(18, 33, 26, 0) 68%);
+}
+
+.social-brand-telegram {
+  --brand-gradient: linear-gradient(135deg, #34B7F1 0%, #1C8CC8 100%);
+  --brand-solid: #229ED9;
+  --brand-label-light: #0F6FA3;
+  --brand-label-dark: #5CC8FA;
+  --brand-border: rgba(34, 158, 217, 0.5);
+  --brand-glow: rgba(34, 158, 217, 0.34);
+  --brand-tint-light: linear-gradient(135deg, rgba(34, 158, 217, 0.09) 0%, rgba(255, 255, 255, 0) 65%);
+  --brand-tint-dark: linear-gradient(135deg, rgba(52, 183, 241, 0.16) 0%, rgba(18, 33, 26, 0) 68%);
+}
+
+.social-brand-whatsapp {
+  --brand-gradient: linear-gradient(135deg, #2EE573 0%, #16A34A 100%);
+  --brand-solid: #16A34A;
+  --brand-label-light: #15803D;
+  --brand-label-dark: #4ADE80;
+  --brand-border: rgba(37, 211, 102, 0.52);
+  --brand-glow: rgba(37, 211, 102, 0.34);
+  --brand-tint-light: linear-gradient(135deg, rgba(37, 211, 102, 0.1) 0%, rgba(255, 255, 255, 0) 65%);
+  --brand-tint-dark: linear-gradient(135deg, rgba(46, 229, 115, 0.16) 0%, rgba(18, 33, 26, 0) 68%);
+}
+
+.social-brand-facebook {
+  --brand-gradient: linear-gradient(135deg, #2D88FF 0%, #0E5AC2 100%);
+  --brand-solid: #1877F2;
+  --brand-label-light: #145CC2;
+  --brand-label-dark: #60A5FA;
+  --brand-border: rgba(24, 119, 242, 0.48);
+  --brand-glow: rgba(24, 119, 242, 0.34);
+  --brand-tint-light: linear-gradient(135deg, rgba(24, 119, 242, 0.08) 0%, rgba(255, 255, 255, 0) 65%);
+  --brand-tint-dark: linear-gradient(135deg, rgba(45, 136, 255, 0.17) 0%, rgba(18, 33, 26, 0) 68%);
+}
+
+.social-brand-instagram {
+  --brand-gradient: linear-gradient(135deg, #F58529 0%, #E1306C 52%, #8134AF 100%);
+  --brand-solid: #E1306C;
+  --brand-label-light: #BE185D;
+  --brand-label-dark: #F472B6;
+  --brand-border: rgba(225, 48, 108, 0.48);
+  --brand-glow: rgba(225, 48, 108, 0.34);
+  --brand-tint-light: linear-gradient(135deg, rgba(245, 133, 41, 0.08) 0%, rgba(225, 48, 108, 0.06) 42%, rgba(255, 255, 255, 0) 75%);
+  --brand-tint-dark: linear-gradient(135deg, rgba(245, 133, 41, 0.14) 0%, rgba(225, 48, 108, 0.12) 45%, rgba(18, 33, 26, 0) 78%);
+}
+
+.social-brand-tiktok {
+  --brand-gradient: linear-gradient(135deg, #16181D 0%, #050507 100%);
+  --brand-solid: #111318;
+  --brand-label-light: #0F172A;
+  --brand-label-dark: #25F4EE;
+  --brand-border: rgba(37, 244, 238, 0.55);
+  --brand-glow: rgba(254, 44, 85, 0.28);
+  --brand-tint-light: linear-gradient(135deg, rgba(37, 244, 238, 0.1) 0%, rgba(254, 44, 85, 0.06) 45%, rgba(255, 255, 255, 0) 75%);
+  --brand-tint-dark: linear-gradient(135deg, rgba(37, 244, 238, 0.14) 0%, rgba(254, 44, 85, 0.12) 45%, rgba(18, 33, 26, 0) 78%);
+}
+
+/* Footer & drawer circular/rounded icon buttons */
+.social-orb {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 280ms ease,
+    color 240ms ease,
+    box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.social-orb::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  background: var(--brand-gradient);
+  border-radius: inherit;
+  opacity: 0;
+  transform: scale(0.55);
+  transition:
+    opacity 260ms ease,
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: -1;
+}
+
+.social-orb > svg {
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.social-orb:hover,
+.social-orb:focus-visible {
+  transform: translateY(-3px) scale(1.06);
+  border-color: var(--brand-border) !important;
+  color: #FFFFFF !important;
+  box-shadow:
+    0 10px 22px -6px var(--brand-glow),
+    0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+}
+
+.social-orb:hover::before,
+.social-orb:focus-visible::before {
+  opacity: 1;
+  transform: scale(1.08);
+}
+
+.social-orb:hover > svg,
+.social-orb:focus-visible > svg {
+  transform: scale(1.08);
+}
+
+.social-orb:active {
+  transform: translateY(-1px) scale(0.97);
+}
+
+/* TikTok subtle dual neon edge shadow on hover */
+.social-brand-tiktok.social-orb:hover,
+.social-brand-tiktok.social-orb:focus-visible {
+  box-shadow:
+    -2px -2px 10px -2px rgba(37, 244, 238, 0.55),
+    2px 2px 10px -2px rgba(254, 44, 85, 0.55),
+    0 10px 20px -8px rgba(0, 0, 0, 0.6);
+}
+
+/* HomePage official channel cards */
+.social-channel-card {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 280ms ease,
+    box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.social-channel-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--brand-tint-light);
+  opacity: 0;
+  transition: opacity 300ms ease;
+  pointer-events: none;
+  z-index: 0;
+}
+
+html.dark .social-channel-card::before {
+  background: var(--brand-tint-dark);
+}
+
+.social-channel-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.social-channel-card:hover,
+.social-channel-card:focus-visible {
+  transform: translateY(-3px);
+  border-color: var(--brand-border) !important;
+  box-shadow:
+    0 14px 30px -16px var(--brand-glow),
+    0 4px 10px -6px rgba(17, 36, 27, 0.14);
+}
+
+.social-channel-card:hover::before,
+.social-channel-card:focus-visible::before {
+  opacity: 1;
+}
+
+.social-channel-icon {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 240ms ease,
+    box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.social-channel-icon::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--brand-gradient);
+  opacity: 0;
+  transform: scale(0.5);
+  transition:
+    opacity 260ms ease,
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: -1;
+}
+
+.social-channel-card:hover .social-channel-icon,
+.social-channel-card:focus-visible .social-channel-icon {
+  color: #FFFFFF !important;
+  transform: scale(1.08) rotate(-3deg);
+  box-shadow: 0 8px 18px -6px var(--brand-glow);
+}
+
+.social-channel-card:hover .social-channel-icon::before,
+.social-channel-card:focus-visible .social-channel-icon::before {
+  opacity: 1;
+  transform: scale(1.08);
+}
+
+.social-brand-tiktok.social-channel-card:hover .social-channel-icon,
+.social-brand-tiktok.social-channel-card:focus-visible .social-channel-icon {
+  box-shadow:
+    -2px -2px 8px -2px rgba(37, 244, 238, 0.55),
+    2px 2px 8px -2px rgba(254, 44, 85, 0.55);
+}
+
+.social-channel-label {
+  transition: color 240ms ease;
+}
+
+.social-channel-card:hover .social-channel-label,
+.social-channel-card:focus-visible .social-channel-label {
+  color: var(--brand-label-light) !important;
+}
+
+html.dark .social-channel-card:hover .social-channel-label,
+html.dark .social-channel-card:focus-visible .social-channel-label {
+  color: var(--brand-label-dark) !important;
+}
+
+.social-channel-arrow {
+  opacity: 0;
+  transform: translate(6px, 4px);
+  color: var(--brand-label-light);
+  transition:
+    opacity 260ms ease,
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.dark .social-channel-arrow {
+  color: var(--brand-label-dark);
+}
+
+.social-channel-card:hover .social-channel-arrow,
+.social-channel-card:focus-visible .social-channel-arrow {
+  opacity: 1;
+  transform: translate(0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .social-orb,
+  .social-orb::before,
+  .social-orb > svg,
+  .social-channel-card,
+  .social-channel-card::before,
+  .social-channel-icon,
+  .social-channel-icon::before,
+  .social-channel-arrow {
+    transition: none !important;
+  }
 }
 

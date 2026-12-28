@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { RefreshCw, Search } from 'lucide-react';
 import { useSettings } from '../context/SettingsContext';
 import { useSeoMeta } from '../hooks/useSeoMeta';
 import { fetchPublicLibrary } from '../services/contentService';
@@ -18,6 +18,8 @@ interface CategoryArchivePageProps {
 }
 
 const PAGE_SIZE = 12;
+const AUTO_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
+const STALE_FOCUS_MS = 5 * 60 * 1000;
 
 export function CategoryArchivePage({
   category,
@@ -30,11 +32,15 @@ export function CategoryArchivePage({
   const { settings } = useSettings();
   const [videos, setVideos] = useState<VideoRecord[]>([]);
   const [seriesList, setSeriesList] = useState<SeriesRecord[]>([]);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSeriesId, setSelectedSeriesId] = useState<string>('all');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const lastLoadedAtRef = useRef(0);
 
   useSeoMeta({
     title: `${title} — ${settings.siteName}`,
@@ -44,18 +50,26 @@ export function CategoryArchivePage({
 
   const categoryKey = Array.isArray(category) ? category.join(',') : category;
 
-  useEffect(() => {
-    let active = true;
-    const allowed = Array.isArray(category) ? category : [category];
-    setLoading(true);
-    setSelectedSeriesId('all');
-    setSearchQuery('');
-    setVisibleCount(PAGE_SIZE);
+  const loadArchive = useCallback(
+    async (opts?: { forceRefresh?: boolean; silent?: boolean }) => {
+      const forceRefresh = Boolean(opts?.forceRefresh);
+      const silent = Boolean(opts?.silent);
+      const allowed = categoryKey.split(',') as VideoCategory[];
 
-    async function load() {
+      if (forceRefresh) {
+        setRefreshing(true);
+        setRefreshNotice(null);
+      } else if (!silent) {
+        setLoading(true);
+      }
+
       try {
-        const { videos: vids, series: sers } = await fetchPublicLibrary();
-        if (!active) return;
+        const {
+          videos: vids,
+          series: sers,
+          updatedAt: nextUpdated,
+          refreshLimited,
+        } = await fetchPublicLibrary({ forceRefresh });
         setVideos(
           vids.filter(
             (v) =>
@@ -64,19 +78,53 @@ export function CategoryArchivePage({
           ),
         );
         setSeriesList(sers);
+        if (nextUpdated) setUpdatedAt(nextUpdated);
+        lastLoadedAtRef.current = Date.now();
         setError(null);
+        if (refreshLimited) {
+          setRefreshNotice('تم عرض آخر تحديث محفوظ؛ يمكنك التحديث مجددًا بعد قليل.');
+        }
       } catch {
-        if (!active) return;
-        setError('تعذّر تحميل المواد حاليًا. يرجى إعادة المحاولة.');
+        if (!silent) {
+          setError('تعذّر تحميل المواد حاليًا. يرجى إعادة المحاولة.');
+        }
       } finally {
-        if (active) setLoading(false);
+        if (!silent) setLoading(false);
+        setRefreshing(false);
       }
-    }
-    void load();
-    return () => {
-      active = false;
+    },
+    [categoryKey, excludeSeriesId],
+  );
+
+  useEffect(() => {
+    setSelectedSeriesId('all');
+    setSearchQuery('');
+    setVisibleCount(PAGE_SIZE);
+    void loadArchive();
+  }, [loadArchive]);
+
+  // Automatic background refresh while tab is open or when user returns to it
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadArchive({ silent: true });
+      }
+    }, AUTO_REFRESH_INTERVAL_MS);
+
+    const onVisibility = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        Date.now() - lastLoadedAtRef.current > STALE_FOCUS_MS
+      ) {
+        void loadArchive({ silent: true });
+      }
     };
-  }, [categoryKey, excludeSeriesId]);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [loadArchive]);
 
   const seriesMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -104,19 +152,49 @@ export function CategoryArchivePage({
     });
   }, [videos, searchQuery, selectedSeriesId, seriesMap]);
 
+  const formattedUpdatedAt = useMemo(() => {
+    if (!updatedAt) return null;
+    try {
+      return new Intl.DateTimeFormat('ar-EG', {
+        hour: '2-digit',
+        minute: '2-digit',
+        day: 'numeric',
+        month: 'short',
+      }).format(new Date(updatedAt));
+    } catch {
+      return null;
+    }
+  }, [updatedAt]);
+
   const visibleItems = filtered.slice(0, visibleCount);
   const hasMore = filtered.length > visibleCount;
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8 lg:py-16">
       <header className="border-b border-[#E5E0D6] pb-6 sm:pb-8">
-        <p className="text-xs font-semibold text-[#935649]">{settings.brandTagline}</p>
-        <h1 className="mt-2 font-display text-3xl font-bold text-[#11241B] sm:text-5xl">
-          {title}
-        </h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#526058] sm:mt-3 sm:text-base">
-          {subtitle}
-        </p>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold text-[#935649]">
+              {settings.brandTagline} · تحديث تلقائي من YouTube
+            </p>
+            <h1 className="mt-2 font-display text-3xl font-bold text-[#11241B] sm:text-5xl">
+              {title}
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#526058] sm:mt-3 sm:text-base">
+              {subtitle}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void loadArchive({ forceRefresh: true })}
+            disabled={refreshing}
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 self-start rounded-xl border border-[#D4CCC0] bg-white px-4 text-xs font-bold text-[#11241B] transition-colors hover:border-[#355442] hover:bg-[#F2EFE9] disabled:opacity-60 sm:self-auto"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 text-[#355442] ${refreshing ? 'animate-spin' : ''}`} />
+            <span>{refreshing ? 'جارٍ التحديث...' : 'تحديث القائمة'}</span>
+          </button>
+        </div>
 
         {/* Search & Series Filter Controls */}
         <div className="mt-6 flex flex-col gap-3 sm:mt-8 sm:flex-row sm:items-center sm:gap-4">
@@ -143,7 +221,7 @@ export function CategoryArchivePage({
                 setVisibleCount(PAGE_SIZE);
               }}
               aria-label="تصفية حسب السلسلة العلمية"
-              className="h-11 min-h-[44px] rounded-xl border border-[#D4CCC0] bg-white px-4 text-sm text-[#171C19] transition-colors focus:border-[#355442] focus:outline-none sm:w-64"
+              className="h-11 min-h-[44px] w-full rounded-xl border border-[#D4CCC0] bg-white px-4 text-sm text-[#171C19] transition-colors focus:border-[#355442] focus:outline-none sm:w-64"
             >
               <option value="all">جميع السلاسل والمواد المنفردة</option>
               {availableSeriesIds.map((sid) => (
@@ -155,14 +233,28 @@ export function CategoryArchivePage({
           )}
         </div>
 
-        {!loading && videos.length > 0 && (
-          <p className="mt-4 text-xs text-[#526058] tabular-nums">
-            عدد النتائج: {filtered.length}
-          </p>
+        {!loading && (videos.length > 0 || formattedUpdatedAt) && (
+          <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#526058]">
+            {videos.length > 0 && (
+              <span className="tabular-nums">عدد النتائج: {filtered.length}</span>
+            )}
+            {formattedUpdatedAt && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>آخر مزامنة: {formattedUpdatedAt}</span>
+              </>
+            )}
+          </div>
         )}
       </header>
 
       <div className="mt-10">
+        {refreshNotice && (
+          <p className="mb-6 rounded-xl border border-[#C8AA76]/50 bg-[#FDF6E7] px-4 py-2.5 text-xs font-medium text-[#6E4F16]">
+            {refreshNotice}
+          </p>
+        )}
+
         {error && (
           <div className="mb-6 rounded-lg border border-[#935649]/30 bg-[#935649]/5 px-5 py-4 text-sm text-[#7B4539]">
             {error}
