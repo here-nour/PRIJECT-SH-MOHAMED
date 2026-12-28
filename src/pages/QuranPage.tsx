@@ -24,6 +24,7 @@ import {
   SkipBack,
   SkipForward,
   Star,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useSettings } from '../context/SettingsContext';
@@ -118,6 +119,8 @@ export function QuranPage() {
     isSurahFavorite,
     toggleSurahFavorite,
     getSavedSurahTime,
+    clearSurahHistory,
+    clearAllQuranHistory,
   } = useQuranAudio();
 
   const [query, setQuery] = useState('');
@@ -129,6 +132,7 @@ export function QuranPage() {
   const [baqarahDownloadChoice, setBaqarahDownloadChoice] = useState<BaqarahDownloadChoice>('qasr');
   const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
   const [mushafOpen, setMushafOpen] = useState(false);
+  const [confirmClearQuran, setConfirmClearQuran] = useState(false);
   const sleepWrapRef = useRef<HTMLDivElement | null>(null);
 
   // Batch sequential download state
@@ -242,6 +246,10 @@ export function QuranPage() {
     [favoriteSurahs],
   );
   const listenedPercent = Math.round((listenedCount / QURAN_AVAILABLE_COUNT) * 100);
+  const hasAnyQuranHistory =
+    listenedCount > 0 ||
+    lastSurahNumber !== null ||
+    Object.values(savedPositions).some((t) => typeof t === 'number' && t >= 5);
 
   const dlSafeStart = Math.max(1, Math.min(114, dlStart));
   const dlSafeEnd = Math.max(dlSafeStart, Math.min(114, dlEnd));
@@ -1128,20 +1136,60 @@ export function QuranPage() {
           </div>
         </div>
 
-        {listenedCount > 0 && (
+        {hasAnyQuranHistory && (
           <div className="mb-6 rounded-xl border border-[#E5E0D6] bg-white px-4 py-3">
-            <div className="flex items-center justify-between text-xs font-bold text-[#355442] tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#355442] tabular-nums">
               <span>تقدّمك في الختمة الصوتية</span>
-              <span>
-                {listenedCount} / {QURAN_AVAILABLE_COUNT} ({listenedPercent}%)
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span>
+                  {listenedCount} / {QURAN_AVAILABLE_COUNT} ({listenedPercent}%)
+                </span>
+                <Link
+                  to="/favorites?tab=history"
+                  className="rounded-lg border border-[#D4CCC0] bg-[#FAF8F4] px-2.5 py-1 text-[11px] font-semibold text-[#526058] transition-colors hover:border-[#355442] hover:text-[#11241B]"
+                >
+                  إدارة السجل
+                </Link>
+                {confirmClearQuran ? (
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearAllQuranHistory();
+                        setConfirmClearQuran(false);
+                      }}
+                      className="rounded-lg bg-[#935649] px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-[#7B4539]"
+                    >
+                      تأكيد المسح
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearQuran(false)}
+                      className="rounded-lg border border-[#D4CCC0] bg-white px-2 py-1 text-[11px] font-semibold text-[#526058]"
+                    >
+                      إلغاء
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearQuran(true)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#DFC2BA] bg-[#FAF8F4] px-2.5 py-1 text-[11px] font-semibold text-[#935649] transition-colors hover:bg-[#935649]/10"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    <span>مسح السجل</span>
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#F2EFE9]">
-              <div
-                className="h-full rounded-full bg-[#355442] transition-all duration-300"
-                style={{ width: `${listenedPercent}%` }}
-              />
-            </div>
+            {listenedCount > 0 && (
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#F2EFE9]">
+                <div
+                  className="h-full rounded-full bg-[#355442] transition-all duration-300"
+                  style={{ width: `${listenedPercent}%` }}
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -1627,6 +1675,18 @@ export function QuranPage() {
                     >
                       <CheckCircle2 className="h-4 w-4" />
                     </button>
+
+                    {(listened || hasSavedProgress) && (
+                      <button
+                        type="button"
+                        onClick={() => clearSurahHistory(surah.number)}
+                        aria-label={`مسح سجل ${surah.name} والبدء من الأول`}
+                        title="مسح سجل السورة والبدء من الأول"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#DFC2BA] bg-[#FAF8F4] text-[#935649] transition-colors hover:bg-[#935649]/10"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                      </button>
+                    )}
 
                     <SurahShareMenu
                       surah={isCurrent && currentSurah ? currentSurah : surah}

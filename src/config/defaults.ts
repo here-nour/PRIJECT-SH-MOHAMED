@@ -17,7 +17,7 @@ export const QURAN_PLAYLIST_SERIES_ID = 'ser-0exsb5nvxo';
 export const SHORT_RECITATIONS_SERIES_ID = 'ser-2tnpl1inqi';
 
 /** Temporary notice flag while Quran audio files (Basmala & review) are being finalized */
-export const QURAN_UNDER_REVISION = true;
+export const QURAN_UNDER_REVISION = false;
 export const QURAN_UNDER_REVISION_LABEL = 'تحت التعديل';
 export const QURAN_UNDER_REVISION_MESSAGE =
   'ختمة المصحف المرتل تحت المراجعة حاليًا لضمان دقتها وجودتها، وتم إيقاف الاستماع والتحميل والمصحف المرئي مؤقتًا لحين الانتهاء بإذن الله. ونرجو لمن سبق له تحميل الختمة السابقة كاملة أو سور منها أن يحذفها حتى نعيد رفع السور مرة أخرى بعد مراجعتها إن شاء الله.';

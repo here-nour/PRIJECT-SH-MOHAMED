@@ -135,8 +135,11 @@ export function PrivacyPage() {
           </div>
           <p className="mt-2.5 text-sm leading-relaxed text-[#37413C]">
             يحتفظ خادم المنصة مؤقتًا في الذاكرة (وليس في قاعدة بيانات دائمة) بتوقيت آخر طلب لكل عنوان
-            IP فقط لغرض تنظيم التحديث المتكرر لقوائم YouTube وSoundCloud (ومزامنة المصحف عند
-            إعادة فتح القسم). تُضاف في بيئة الإنتاج ترويسات أمان قياسية (
+            IP فقط لغرض تنظيم التحديث المتكرر لقوائم YouTube وSoundCloud
+            {QURAN_UNDER_REVISION
+              ? ' (ومزامنة المصحف عند إعادة فتح القسم).'
+              : ' ومزامنة المصحف.'}{' '}
+            تُضاف في بيئة الإنتاج ترويسات أمان قياسية (
             <span dir="ltr" className="font-mono text-xs">X-Content-Type-Options</span>، و
             <span dir="ltr" className="font-mono text-xs">Referrer-Policy</span>، و
             <span dir="ltr" className="font-mono text-xs">Strict-Transport-Security</span>).
@@ -175,12 +178,14 @@ export function PrivacyPage() {
               (Cairo وAmiri وAmiri Quran).
             </li>
             <li>
-              <strong className="text-[#11241B]">مصادر القرآن الكريم (عند تفعيل القسم فقط):</strong>{' '}
+              <strong className="text-[#11241B]">
+                مصادر القرآن الكريم{QURAN_UNDER_REVISION ? ' (عند تفعيل القسم فقط)' : ''}:
+              </strong>{' '}
               <span dir="ltr" className="font-mono text-xs">huggingface.co</span> لاستضافة الملفات
               الصوتية، و<span dir="ltr" className="font-mono text-xs">api.alquran.cloud</span> و
               <span dir="ltr" className="font-mono text-xs">api.quran.com</span> لنصوص الآيات
-              وتقدير التوقيت عند تشغيل المصحف المرئي. هذه الاتصالات متوقفة حاليًا أثناء مراجعة
-              القسم.
+              وتقدير التوقيت عند تشغيل المصحف المرئي.
+              {QURAN_UNDER_REVISION ? ' هذه الاتصالات متوقفة حاليًا أثناء مراجعة القسم.' : ''}
             </li>
             <li>
               <strong className="text-[#11241B]">روابط خارجية:</strong> عند النقر على روابط المنصات

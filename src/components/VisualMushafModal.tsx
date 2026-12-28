@@ -194,6 +194,7 @@ export function VisualMushafModal({ open, onClose }: VisualMushafModalProps) {
     currentSurah,
     isPlaying,
     isBuffering,
+    isPlayingBasmalaIntro,
     currentTime,
     duration,
     togglePlayPause,
@@ -646,6 +647,7 @@ export function VisualMushafModal({ open, onClose }: VisualMushafModalProps) {
 
   const activeAyah = activeSurahData?.ayahs[activeIndex] ?? null;
   const waitingForExact = aligning && !matchedAcoustic;
+  const suppressAyahHighlight = waitingForExact || isPlayingBasmalaIntro;
   const hasManualCal =
     Math.abs(calibration.offsetSec) > 0.01 || calibration.anchors.length > 0;
 
@@ -658,7 +660,7 @@ export function VisualMushafModal({ open, onClose }: VisualMushafModalProps) {
 
   // Auto-scroll to keep the active orange ayah comfortably in view (waits for exact alignment)
   useEffect(() => {
-    if (!open || !prefs.autoScroll || !activeAyah || waitingForExact) return;
+    if (!open || !prefs.autoScroll || !activeAyah || suppressAyahHighlight) return;
     if (Date.now() < manualScrollPauseUntilRef.current) return;
     if (lastScrolledAyahRef.current === activeAyah.numberInSurah) return;
     lastScrolledAyahRef.current = activeAyah.numberInSurah;
@@ -1289,8 +1291,14 @@ export function VisualMushafModal({ open, onClose }: VisualMushafModalProps) {
               {/* Basmalah */}
               {showBasmalah && (
                 <p
-                  className={`mb-5 text-center font-quran text-xl sm:mb-8 sm:text-3xl ${
-                    isDark ? 'text-[#EEDCB0]' : 'text-[#24392C]'
+                  className={`mx-auto mb-5 w-fit rounded-xl px-4 py-1.5 text-center font-quran text-xl transition-colors duration-150 sm:mb-8 sm:text-3xl ${
+                    isPlayingBasmalaIntro
+                      ? isDark
+                        ? 'bg-[#EA580C]/40 text-[#FFF7ED] ring-1 ring-[#FB923C]/80'
+                        : 'bg-[#FFEDD5] text-[#7C2D12] ring-1 ring-[#EA580C]/65'
+                      : isDark
+                        ? 'text-[#EEDCB0]'
+                        : 'text-[#24392C]'
                   }`}
                 >
                   {BASMALAH_TEXT}
@@ -1304,7 +1312,7 @@ export function VisualMushafModal({ open, onClose }: VisualMushafModalProps) {
                   style={{ fontSize: `${prefs.fontSize}px` }}
                 >
                   {activeSurahData.ayahs.map((ayah, idx) => {
-                    const isActive = !waitingForExact && idx === activeIndex;
+                    const isActive = !suppressAyahHighlight && idx === activeIndex;
                     const isSelected = selectedAyah === ayah.numberInSurah && !isActive;
                     return (
                       <span
@@ -1360,7 +1368,7 @@ export function VisualMushafModal({ open, onClose }: VisualMushafModalProps) {
               ) : (
                 <div className="space-y-2.5 sm:space-y-3">
                   {activeSurahData.ayahs.map((ayah, idx) => {
-                    const isActive = !waitingForExact && idx === activeIndex;
+                    const isActive = !suppressAyahHighlight && idx === activeIndex;
                     const isSelected = selectedAyah === ayah.numberInSurah && !isActive;
                     return (
                       <div

@@ -284,7 +284,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
       <div className="flex min-h-[100dvh] flex-col bg-[#FAF8F4] text-[#171C19]">
       {/* Strict 3-zone Top Bar Contract */}
       <header
-        className={`sticky top-0 z-40 border-b border-[#E5E0D6]/90 bg-[#FAF8F4] transition-shadow duration-300 md:bg-[#FAF8F4]/95 md:backdrop-blur-md ${
+        className={`sticky top-0 z-40 border-b border-[#E5E0D6]/90 bg-[#FAF8F4] transition-shadow duration-200 ${
           headerScrolled ? 'shadow-[0_8px_28px_-20px_rgba(17,36,27,0.28)]' : ''
         }`}
       >

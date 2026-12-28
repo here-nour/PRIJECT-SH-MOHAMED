@@ -3,6 +3,7 @@ const RATE_KEY = 'mohamedgazia-playback-rate';
 const MAX_SAVED_VIDEOS = 150;
 const MIN_SAVE_SECONDS = 10;
 const COMPLETION_BUFFER_SECONDS = 15;
+export const PLAYBACK_POSITIONS_CHANGE_EVENT = 'mohamedgazia-positions-change';
 
 export interface SavedPlaybackPosition {
   time: number;
@@ -36,9 +37,11 @@ function writePositionsMap(map: PositionsMap): void {
         trimmed[k] = v;
       }
       window.localStorage.setItem(POSITIONS_KEY, JSON.stringify(trimmed));
+      window.dispatchEvent(new CustomEvent(PLAYBACK_POSITIONS_CHANGE_EVENT));
       return;
     }
     window.localStorage.setItem(POSITIONS_KEY, JSON.stringify(map));
+    window.dispatchEvent(new CustomEvent(PLAYBACK_POSITIONS_CHANGE_EVENT));
   } catch {
     // localStorage unavailable (private browsing / quota exceeded) — fail gracefully
   }
@@ -101,6 +104,16 @@ function writeWatchedMap(map: WatchedMap): void {
 export function getWatchedVideoIds(): Set<string> {
   if (typeof window === 'undefined') return new Set();
   return new Set(Object.keys(readWatchedMap()));
+}
+
+export function getWatchedVideosMap(): WatchedMap {
+  if (typeof window === 'undefined') return {};
+  return readWatchedMap();
+}
+
+export function getAllSavedPlaybackPositions(): PositionsMap {
+  if (typeof window === 'undefined') return {};
+  return readPositionsMap();
 }
 
 export function isVideoWatched(youtubeVideoId: string): boolean {
@@ -167,6 +180,24 @@ export function clearPlaybackPosition(youtubeVideoId: string): void {
     delete map[youtubeVideoId];
     writePositionsMap(map);
   }
+}
+
+export function clearSingleVideoHistory(youtubeVideoId: string): void {
+  if (!youtubeVideoId || typeof window === 'undefined') return;
+  clearPlaybackPosition(youtubeVideoId);
+  markVideoWatched(youtubeVideoId, false);
+}
+
+export function clearAllVideoHistory(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(POSITIONS_KEY);
+    window.localStorage.removeItem(WATCHED_KEY);
+  } catch {
+    // ignore storage errors
+  }
+  window.dispatchEvent(new CustomEvent(PLAYBACK_POSITIONS_CHANGE_EVENT));
+  window.dispatchEvent(new CustomEvent(WATCHED_CHANGE_EVENT));
 }
 
 export interface RecentSavedPlayback extends SavedPlaybackPosition {

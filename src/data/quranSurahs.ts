@@ -28,11 +28,13 @@ export interface QuranSurah {
   streamUrl: string;
   downloadUrl: string;
   comingSoon?: boolean;
+  needsBasmalaIntro?: boolean;
   variantId?: RecitationVariantId;
   variantLabel?: string;
   variants?: QuranRecitationVariant[];
 }
 
+export const BASMALA_AUDIO_URL = "/assets/quran/basmala.mp3";
 export const QURAN_HF_REPO = "nourrrrrrrr/mohamed-gazia-quran2";
 export const QURAN_DATASET_PAGE_URL = `https://huggingface.co/datasets/${QURAN_HF_REPO}/tree/main`;
 const QURAN_RESOLVE_BASE = `https://huggingface.co/datasets/${QURAN_HF_REPO}/resolve/main`;
@@ -58,11 +60,12 @@ interface RawSurah {
   juzEnd: number;
   localUrl?: string;
   comingSoon?: boolean;
+  needsBasmalaIntro?: boolean;
   variants?: RawVariant[];
 }
 
 const RAW_SURAHS: RawSurah[] = [
-  { number: 1, name: "سورة الفاتحة", fileName: "AUD-20261228-WA0001.mp3", sizeBytes: 960164, durationSeconds: 40, revelation: "makki", juzStart: 1, juzEnd: 1 },
+  { number: 1, name: "سورة الفاتحة", fileName: "001 - سورة الفاتحة.mp3", sizeBytes: 1057062, durationSeconds: 44, revelation: "makki", juzStart: 1, juzEnd: 1, localUrl: "/assets/quran/001-al-fatihah.mp3" },
   {
     number: 2,
     name: "سورة البقرة",
@@ -272,6 +275,19 @@ export function getSurahPositionKey(
 
 export function hasMultipleVariants(surah: QuranSurah): boolean {
   return Boolean(surah.variants && surah.variants.length > 1);
+}
+
+/**
+ * Returns true if the surah recording needs Sheikh Mohamed Hamed Gazia's
+ * standalone Basmala clip played before the recording starts from 0:00.
+ * Never applies to Al-Fatihah (1, where Basmala is Ayah 1) or At-Tawbah (9).
+ */
+export function surahNeedsBasmalaIntro(
+  surah: Pick<QuranSurah, "number" | "needsBasmalaIntro"> | null | undefined,
+): boolean {
+  if (!surah) return false;
+  if (surah.number === 1 || surah.number === 9) return false;
+  return Boolean(surah.needsBasmalaIntro);
 }
 
 export const QURAN_AVAILABLE_COUNT = QURAN_SURAHS.filter((s) => !s.comingSoon).length;

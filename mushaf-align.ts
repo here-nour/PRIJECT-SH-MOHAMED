@@ -149,9 +149,22 @@ async function fetchSurahAyahTexts(surahNumber: number): Promise<string[]> {
     const raw = String(a.text || '').trim();
     if (surahNumber !== 1 && surahNumber !== 9 && a.numberInSurah === 1) {
       const m = raw.match(
-        /^بِ?سْ?مِ?\s+[ٱا]للَّ?هِ?\s+[ٱا]لرَّ?حْ?مَ[ٰـ]?نِ?\s+[ٱا]لرَّ?حِ?يمِ?\s*/u,
+        /^بِ?ّ?سْ?مِ?\s+[ٱا]للَّ?هِ?\s+[ٱا]لرَّ?حْ?مَ[ٰـ]?نِ?\s+[ٱا]لرَّ?حِ?يمِ?\s*/u,
       );
       if (m && m[0].length < raw.length) return raw.slice(m[0].length).trim();
+      const words = raw.split(/\s+/);
+      if (words.length > 4) {
+        const bare = (w: string) =>
+          w.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0671]/g, '').replace(/[أإآٱ]/g, 'ا');
+        if (
+          bare(words[0]) === 'بسم' &&
+          bare(words[1]) === 'الله' &&
+          bare(words[2]) === 'الرحمن' &&
+          bare(words[3]) === 'الرحيم'
+        ) {
+          return words.slice(4).join(' ').trim();
+        }
+      }
     }
     return raw;
   });
@@ -1002,6 +1015,9 @@ export async function getAlignedSurahTimings(
   const cacheKey = getSurahPositionKey(resolved);
   const cached = alignmentCache.get(cacheKey);
   if (cached) return cached;
+
+  const existingInFlight = inFlightCache.get(cacheKey);
+  if (existingInFlight) return existingInFlight;
 
   if (activeHeavyAlignments >= 1 || inFlightCache.size >= 1) {
     throw new MushafAlignmentBusyError();

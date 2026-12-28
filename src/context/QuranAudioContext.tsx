@@ -8,10 +8,12 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  BASMALA_AUDIO_URL,
   QURAN_SURAHS,
   getSurahPositionKey,
   isValidRecitationVariant,
   resolveSurahVariant,
+  surahNeedsBasmalaIntro,
   type QuranSurah,
   type RecitationVariantId,
 } from '../data/quranSurahs';
@@ -147,6 +149,15 @@ function writeLastSurah(num: number, variantId?: RecitationVariantId | null) {
   }
 }
 
+function clearLastSurahStorage() {
+  try {
+    window.localStorage.removeItem(QURAN_LAST_KEY);
+    window.localStorage.removeItem(QURAN_LAST_VARIANT_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 function readRate(): number {
   try {
     const raw = window.localStorage.getItem(QURAN_RATE_KEY);
@@ -167,6 +178,7 @@ interface QuranAudioContextValue {
   lastSurahVariant: RecitationVariantId | null;
   isPlaying: boolean;
   isBuffering: boolean;
+  isPlayingBasmalaIntro: boolean;
   hasError: boolean;
   currentTime: number;
   duration: number;
@@ -200,6 +212,8 @@ interface QuranAudioContextValue {
   isSurahFavorite: (num: number) => boolean;
   toggleSurahFavorite: (num: number) => void;
   getSavedSurahTime: (num: number, variantId?: RecitationVariantId | null) => number;
+  clearSurahHistory: (num: number, variantId?: RecitationVariantId | null) => void;
+  clearAllQuranHistory: () => void;
   /** Reads the live HTMLAudioElement.currentTime without waiting for throttled timeupdate events */
   getExactTime: () => number;
   /** Returns the underlying HTMLAudioElement for direct zero-lag event/rAF tracking */
@@ -211,6 +225,8 @@ const QuranAudioContext = createContext<QuranAudioContextValue | null>(null);
 export function QuranAudioProvider({ children }: { children: ReactNode }) {
   const { settings } = useSettings();
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const basmalaAudioRef = useRef<HTMLAudioElement | null>(null);
+  const basmalaActiveRef = useRef(false);
   const currentSurahRef = useRef<QuranSurah | null>(null);
   const repeatOneRef = useRef(false);
   const sleepTimerModeRef = useRef<SleepTimerMode>('off');
@@ -227,6 +243,7 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
   );
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
+  const [isPlayingBasmalaIntro, setIsPlayingBasmalaIntro] = useState(false);
   const [hasError, setHasError] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -438,6 +455,118 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
     [savedPositions],
   );
 
+  const clearSurahHistory = useCallback(
+    (surahNumber: number, variantId?: RecitationVariantId | null) => {
+      setSavedPositions((prev) => {
+        const next: PositionsMap = { ...prev };
+        let changed = false;
+        if (variantId) {
+          const vKey = getSurahPositionKey(surahNumber, variantId);
+          if (vKey in next) {
+            delete next[vKey];
+            changed = true;
+          }
+          if (variantId === 'qasr' && String(surahNumber) in next) {
+            delete next[String(surahNumber)];
+            changed = true;
+          }
+        } else {
+          for (const key of Object.keys(next)) {
+            if (key === String(surahNumber) || key.startsWith(`${surahNumber}:`)) {
+              delete next[key];
+              changed = true;
+            }
+          }
+        }
+        if (changed) {
+          try {
+            window.localStorage.setItem(QURAN_POSITIONS_KEY, JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+          return next;
+        }
+        return prev;
+      });
+
+      setListenedSurahs((prev) => {
+        if (!prev.has(surahNumber)) return prev;
+        const next = new Set(prev);
+        next.delete(surahNumber);
+        writeNumberSet(QURAN_LISTENED_KEY, next);
+        return next;
+      });
+
+      setLastSurahNumber((prevNum) => {
+        if (prevNum !== surahNumber) return prevNum;
+        if (variantId && lastSurahVariant && lastSurahVariant !== variantId) {
+          return prevNum;
+        }
+        clearLastSurahStorage();
+        setLastSurahVariant(null);
+        return null;
+      });
+
+      const audio = audioRef.current;
+      const cur = currentSurahRef.current;
+      if (
+        audio &&
+        cur &&
+        cur.number === surahNumber &&
+        (!variantId || cur.variantId === variantId) &&
+        audio.paused
+      ) {
+        try {
+          audio.currentTime = 0;
+        } catch {
+          // ignore
+        }
+        setCurrentTime(0);
+      }
+    },
+    [lastSurahVariant],
+  );
+
+  const clearAllQuranHistory = useCallback(() => {
+    try {
+      window.localStorage.removeItem(QURAN_POSITIONS_KEY);
+      window.localStorage.removeItem(QURAN_LISTENED_KEY);
+    } catch {
+      // ignore
+    }
+    clearLastSurahStorage();
+    setSavedPositions({});
+    setListenedSurahs(new Set());
+    setLastSurahNumber(null);
+    setLastSurahVariant(null);
+
+    const audio = audioRef.current;
+    if (audio && audio.paused && currentSurahRef.current) {
+      try {
+        audio.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      setCurrentTime(0);
+    }
+  }, []);
+
+  const stopBasmalaIntro = useCallback(() => {
+    const basmala = basmalaAudioRef.current;
+    if (basmala && !basmala.paused) {
+      basmala.pause();
+    }
+    if (basmala) {
+      try {
+        basmala.currentTime = 0;
+      } catch {
+        // ignore
+      }
+    }
+    basmalaActiveRef.current = false;
+    setIsPlayingBasmalaIntro(false);
+  }, []);
+
   const loadAndPlay = useCallback(
     (rawSurah: QuranSurah) => {
       if (QURAN_UNDER_REVISION) return;
@@ -448,6 +577,9 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
       // Pause any active YouTube video or SoundCloud Tahajjud so audio never collides
       window.dispatchEvent(new CustomEvent(PAUSE_VIDEO_EVENT));
       window.dispatchEvent(new CustomEvent(PAUSE_TAHAJJUD_EVENT));
+
+      // Cancel any running Basmala intro before switching or replaying
+      stopBasmalaIntro();
 
       // Persist previous surah's playback position before switching
       const prevSurah = currentSurahRef.current;
@@ -498,19 +630,54 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      audio
-        .play()
-        .then(() => {
-          void import('../services/analyticsService')
-            .then((m) => m.trackSurahPlay(surah))
-            .catch(() => undefined);
-        })
-        .catch(() => {
-          setIsPlaying(false);
-          setIsBuffering(false);
-        });
+      const shouldPlayBasmala =
+        surahNeedsBasmalaIntro(surah) &&
+        (!isSame ? savedTime <= 5 : audio.currentTime < 1);
+
+      const startMainAudio = () => {
+        audio
+          .play()
+          .then(() => {
+            void import('../services/analyticsService')
+              .then((m) => m.trackSurahPlay(surah))
+              .catch(() => undefined);
+          })
+          .catch(() => {
+            setIsPlaying(false);
+            setIsBuffering(false);
+          });
+      };
+
+      const basmala = basmalaAudioRef.current;
+      if (shouldPlayBasmala && basmala) {
+        audio.pause();
+        basmalaActiveRef.current = true;
+        setIsPlayingBasmalaIntro(true);
+        setIsBuffering(false);
+        basmala.playbackRate = rateRef.current;
+        try {
+          basmala.currentTime = 0;
+        } catch {
+          // ignore
+        }
+        basmala
+          .play()
+          .then(() => {
+            setIsPlaying(true);
+            void import('../services/analyticsService')
+              .then((m) => m.trackSurahPlay(surah))
+              .catch(() => undefined);
+          })
+          .catch(() => {
+            stopBasmalaIntro();
+            startMainAudio();
+          });
+        return;
+      }
+
+      startMainAudio();
     },
-    [persistPosition, clearLoop],
+    [persistPosition, clearLoop, stopBasmalaIntro],
   );
 
   const playSurah = useCallback(
@@ -519,12 +686,27 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
       const surah = resolveSurahVariant(rawSurah, rawSurah.variantId);
       if (surah.comingSoon || !surah.streamUrl) return;
       const audio = audioRef.current;
+      const basmala = basmalaAudioRef.current;
       const cur = currentSurahRef.current;
       if (
         cur &&
         getSurahPositionKey(cur) === getSurahPositionKey(surah) &&
         audio
       ) {
+        if (basmalaActiveRef.current && basmala) {
+          if (basmala.paused) {
+            window.dispatchEvent(new CustomEvent(PAUSE_VIDEO_EVENT));
+            window.dispatchEvent(new CustomEvent(PAUSE_TAHAJJUD_EVENT));
+            setHasError(false);
+            basmala.play().catch(() => {
+              stopBasmalaIntro();
+              setIsPlaying(false);
+            });
+          } else {
+            basmala.pause();
+          }
+          return;
+        }
         if (audio.paused) {
           window.dispatchEvent(new CustomEvent(PAUSE_VIDEO_EVENT));
           window.dispatchEvent(new CustomEvent(PAUSE_TAHAJJUD_EVENT));
@@ -540,13 +722,28 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
       }
       loadAndPlay(surah);
     },
-    [loadAndPlay],
+    [loadAndPlay, stopBasmalaIntro],
   );
 
   const togglePlayPause = useCallback(() => {
     if (QURAN_UNDER_REVISION) return;
     const audio = audioRef.current;
+    const basmala = basmalaAudioRef.current;
     if (!audio || !currentSurahRef.current) return;
+    if (basmalaActiveRef.current && basmala) {
+      if (basmala.paused) {
+        window.dispatchEvent(new CustomEvent(PAUSE_VIDEO_EVENT));
+        window.dispatchEvent(new CustomEvent(PAUSE_TAHAJJUD_EVENT));
+        setHasError(false);
+        basmala.play().catch(() => {
+          stopBasmalaIntro();
+          setIsPlaying(false);
+        });
+      } else {
+        basmala.pause();
+      }
+      return;
+    }
     if (audio.paused) {
       window.dispatchEvent(new CustomEvent(PAUSE_VIDEO_EVENT));
       window.dispatchEvent(new CustomEvent(PAUSE_TAHAJJUD_EVENT));
@@ -558,7 +755,7 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
     } else {
       audio.pause();
     }
-  }, []);
+  }, [stopBasmalaIntro]);
 
   const playNext = useCallback(() => {
     if (QURAN_UNDER_REVISION) return;
@@ -586,6 +783,11 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
     if (QURAN_UNDER_REVISION) return;
     const audio = audioRef.current;
     if (!audio || !Number.isFinite(seconds)) return;
+
+    // Seeking into the surah always cancels the Basmala intro and jumps to the recording
+    if (basmalaActiveRef.current) {
+      stopBasmalaIntro();
+    }
 
     // Cancel any pending resume-position restore so manual seeks always win
     restoreTokenRef.current += 1;
@@ -620,7 +822,7 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
         setIsBuffering(false);
       });
     }
-  }, []);
+  }, [stopBasmalaIntro]);
 
   const seekBy = useCallback(
     (deltaSeconds: number) => {
@@ -637,6 +839,9 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
 
   const setPlaybackRate = useCallback((rate: number) => {
     setPlaybackRateState(rate);
+    if (basmalaAudioRef.current) {
+      basmalaAudioRef.current.playbackRate = rate;
+    }
     try {
       window.localStorage.setItem(QURAN_RATE_KEY, String(rate));
     } catch {
@@ -655,6 +860,7 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
   const getAudioElement = useCallback(() => audioRef.current, []);
 
   const closePlayer = useCallback(() => {
+    stopBasmalaIntro();
     const audio = audioRef.current;
     const cur = currentSurahRef.current;
     if (audio && cur) {
@@ -672,13 +878,47 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
     setHasError(false);
     setCurrentTime(0);
     setDuration(0);
-  }, [clearSleepTimer, clearLoop, persistPosition]);
+  }, [stopBasmalaIntro, clearSleepTimer, clearLoop, persistPosition]);
 
   // Create persistent single HTML5 audio element
   useEffect(() => {
     const audio = new Audio();
     audio.preload = 'none';
     audioRef.current = audio;
+
+    const basmala = new Audio(BASMALA_AUDIO_URL);
+    basmala.preload = 'none';
+    basmalaAudioRef.current = basmala;
+
+    const onBasmalaPlay = () => {
+      if (!basmalaActiveRef.current) return;
+      setIsPlaying(true);
+      setHasError(false);
+    };
+    const onBasmalaPause = () => {
+      if (!basmalaActiveRef.current) return;
+      setIsPlaying(false);
+    };
+    const handoffFromBasmala = () => {
+      if (!basmalaActiveRef.current) return;
+      basmalaActiveRef.current = false;
+      setIsPlayingBasmalaIntro(false);
+      if (!currentSurahRef.current || QURAN_UNDER_REVISION) return;
+      try {
+        audio.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      audio.playbackRate = rateRef.current;
+      audio.play().catch(() => {
+        setIsPlaying(false);
+        setIsBuffering(false);
+      });
+    };
+    basmala.addEventListener('play', onBasmalaPlay);
+    basmala.addEventListener('pause', onBasmalaPause);
+    basmala.addEventListener('ended', handoffFromBasmala);
+    basmala.addEventListener('error', handoffFromBasmala);
 
     const onPlay = () => {
       setIsPlaying(true);
@@ -783,6 +1023,7 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
     };
 
     const onExternalPause = () => {
+      if (basmalaActiveRef.current && !basmala.paused) basmala.pause();
       if (!audio.paused) audio.pause();
     };
 
@@ -813,6 +1054,14 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
       audio.pause();
       audio.removeAttribute('src');
       audioRef.current = null;
+      basmala.removeEventListener('play', onBasmalaPlay);
+      basmala.removeEventListener('pause', onBasmalaPause);
+      basmala.removeEventListener('ended', handoffFromBasmala);
+      basmala.removeEventListener('error', handoffFromBasmala);
+      basmala.pause();
+      basmala.removeAttribute('src');
+      basmalaAudioRef.current = null;
+      basmalaActiveRef.current = false;
     };
   }, [loadAndPlay, markListened, persistPosition, clearSleepTimer]);
 
@@ -882,6 +1131,7 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
         lastSurahVariant,
         isPlaying,
         isBuffering,
+        isPlayingBasmalaIntro,
         hasError,
         currentTime,
         duration,
@@ -915,6 +1165,8 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
         isSurahFavorite,
         toggleSurahFavorite,
         getSavedSurahTime,
+        clearSurahHistory,
+        clearAllQuranHistory,
         getExactTime,
         getAudioElement,
       }}

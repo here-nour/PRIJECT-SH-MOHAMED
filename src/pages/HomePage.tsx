@@ -28,6 +28,8 @@ import type { SeriesRecord, VideoRecord } from '../types/content';
 import { SEASONAL_SERIES_ID, getHijriDateInfo } from '../lib/hijri';
 import { selectLessonOfTheDay } from '../lib/lessonOfTheDay';
 import {
+  PLAYBACK_POSITIONS_CHANGE_EVENT,
+  WATCHED_CHANGE_EVENT,
   clearPlaybackPosition,
   formatPlaybackTime,
   getMostRecentSavedPosition,
@@ -104,6 +106,7 @@ export function HomePage() {
     seekTo: seekQuranTo,
     seekBy: seekQuranBy,
     getSavedSurahTime,
+    clearSurahHistory,
   } = useQuranAudio();
   const [videos, setVideos] = useState<VideoRecord[]>([]);
   const [seriesList, setSeriesList] = useState<SeriesRecord[]>([]);
@@ -210,6 +213,16 @@ export function HomePage() {
         : 0;
     return { video, time: recent.time, duration: recent.duration, progressPct };
   }, [videos, continueRefreshKey]);
+
+  useEffect(() => {
+    const bump = () => setContinueRefreshKey((k) => k + 1);
+    window.addEventListener(PLAYBACK_POSITIONS_CHANGE_EVENT, bump);
+    window.addEventListener(WATCHED_CHANGE_EVENT, bump);
+    return () => {
+      window.removeEventListener(PLAYBACK_POSITIONS_CHANGE_EVENT, bump);
+      window.removeEventListener(WATCHED_CHANGE_EVENT, bump);
+    };
+  }, []);
 
   const continueSurah = useMemo(() => {
     if (QURAN_UNDER_REVISION) return null;
@@ -322,7 +335,7 @@ export function HomePage() {
 
                 <Link
                   to="/lessons"
-                  className="group flex items-center justify-between gap-3 rounded-xl border border-[#FCF1E5]/28 bg-[#FCF1E5]/[0.07] px-5 py-4 text-right text-[#FCF1E5] transition-all duration-300 hover:-translate-y-0.5 hover:border-[#C8AA76]/70 hover:bg-[#FCF1E5]/[0.12] active:scale-[0.985] sm:col-span-5 sm:backdrop-blur-sm"
+                  className="group flex items-center justify-between gap-3 rounded-xl border border-[#FCF1E5]/28 bg-[#FCF1E5]/[0.08] px-5 py-4 text-right text-[#FCF1E5] transition-all duration-300 hover:-translate-y-0.5 hover:border-[#C8AA76]/70 hover:bg-[#FCF1E5]/[0.14] active:scale-[0.985] sm:col-span-5"
                 >
                   <div className="min-w-0">
                     <p className="font-display text-[20px] font-bold leading-snug text-[#FCF1E5]">
@@ -395,7 +408,7 @@ export function HomePage() {
                       width={900}
                       height={900}
                       loading="eager"
-                      decoding="sync"
+                      decoding="async"
                       fetchPriority="high"
                       referrerPolicy="no-referrer"
                       className="block h-full w-full select-none object-contain object-bottom mix-blend-multiply"
@@ -577,6 +590,20 @@ export function HomePage() {
                           <span>كمّل</span>
                         </>
                       )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        clearSurahHistory(
+                          continueSurah.surah.number,
+                          continueSurah.surah.variantId,
+                        )
+                      }
+                      aria-label="إزالة من سجل التلاوات"
+                      title="مسح سجل هذه السورة"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#E5E0D6] bg-[#FAF8F4] text-[#717D76] transition-colors hover:border-[#935649]/40 hover:text-[#935649]"
+                    >
+                      <X className="h-4 w-4" />
                     </button>
                   </div>
                 </div>

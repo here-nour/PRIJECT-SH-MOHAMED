@@ -35,8 +35,7 @@ function createFirestore(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
-        experimentalLongPollingOptions: { timeoutSeconds: 15 },
+        experimentalAutoDetectLongPolling: true,
       },
       firebaseConfig.firestoreDatabaseId,
     );
@@ -117,8 +116,10 @@ export async function testConnection(): Promise<void> {
       await getDocFromServer(doc(db, 'test', 'connection'));
       return;
     } catch (error) {
+      const msg = error instanceof Error ? error.message.toLowerCase() : '';
       const isOfflineError =
-        error instanceof Error && error.message.toLowerCase().includes('the client is offline');
+        msg.includes('the client is offline') ||
+        msg.includes('could not reach cloud firestore');
       if (!isOfflineError) {
         // permission-denied on default-deny test/connection confirms live Firestore connectivity.
         return;
@@ -135,4 +136,8 @@ export async function testConnection(): Promise<void> {
   }
 }
 
-void testConnection();
+if (typeof window !== 'undefined') {
+  window.setTimeout(() => {
+    void testConnection();
+  }, 1500);
+}
