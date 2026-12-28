@@ -207,15 +207,38 @@ service cloud.firestore {
         && data.kind in ['video', 'surah', 'khatmah', 'tahajjud']
         && data.metric in ['play', 'download']
         && (
-          (data.kind == 'video' && data.metric == 'play')
-          || (data.kind == 'tahajjud' && data.metric == 'play')
-          || (data.kind == 'surah' && data.metric in ['play', 'download'])
-          || (data.kind == 'khatmah' && data.metric == 'download' && data.refId == 'full')
+          (data.kind == 'video' && data.metric == 'play' && isValidId(data.refId) && data.refId.size() <= 64)
+          || (data.kind == 'tahajjud' && data.metric == 'play' && isValidId(data.refId) && data.refId.size() <= 40)
+          || (data.kind == 'surah' && data.metric in ['play', 'download'] && data.refId.matches('^(00[1-9]|0[1-9][0-9]|10[0-9]|11[0-4])$'))
+          || (data.kind == 'khatmah' && data.metric == 'download' && data.refId == 'full' && data.title == 'ختمة المصحف المرتل كاملة')
         )
-        && isValidId(data.refId) && data.refId.size() <= 100
-        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.title is string && data.title.trim().size() >= 1 && data.title.size() <= 180
         && data.count is int && data.count >= 1 && data.count <= 100000000
         && data.updatedAt is timestamp;
+    }
+
+    function analyticsCounterIdFor(data) {
+      return data.kind == 'video'
+        ? 'videoPlays'
+        : data.kind == 'tahajjud'
+          ? 'tahajjudPlays'
+          : data.kind == 'khatmah'
+            ? 'khatmahDownloads'
+            : data.metric == 'play'
+              ? 'surahPlays'
+              : 'surahDownloads';
+    }
+
+    function hasMatchingTotalIncrement(data) {
+      let counterId = analyticsCounterIdFor(data);
+      let totalPath = /databases/$(database)/documents/analyticsTotals/$(counterId);
+      let nextCount = getAfter(totalPath).data.count;
+      return existsAfter(totalPath)
+        && getAfter(totalPath).data.updatedAt == request.time
+        && (
+          (exists(totalPath) && nextCount == get(totalPath).data.count + 1)
+          || (!exists(totalPath) && nextCount == 1)
+        );
     }
 
     function matchesAnalyticsItemId(itemId, data) {
@@ -356,7 +379,9 @@ service cloud.firestore {
       allow list: if isAdmin();
 
       allow create: if isValidId(questionId)
+        && questionId.matches('^q-[a-z0-9]{1,20}-[a-z0-9]{1,20}$')
         && isValidQuestion(incoming())
+        && incoming().questionText.trim().size() >= 10
         && incoming().status == 'pending'
         && incoming().answerText == ''
         && incoming().publishedAnswerId == ''
@@ -441,7 +466,8 @@ service cloud.firestore {
         && isValidAnalyticsItem(incoming())
         && matchesAnalyticsItemId(itemId, incoming())
         && incoming().count == 1
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && hasMatchingTotalIncrement(incoming());
 
       allow update: if isValidId(itemId)
         && isValidAnalyticsItem(incoming())
@@ -449,9 +475,11 @@ service cloud.firestore {
         && incoming().kind == existing().kind
         && incoming().metric == existing().metric
         && incoming().refId == existing().refId
+        && incoming().title == existing().title
         && incoming().count == existing().count + 1
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['count', 'title', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['count', 'updatedAt'])
+        && hasMatchingTotalIncrement(incoming());
 
       allow delete: if isSignedIn()
         && isValidId(itemId)

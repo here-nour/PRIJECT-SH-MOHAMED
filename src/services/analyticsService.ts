@@ -116,12 +116,13 @@ async function commitIncrement(
   if (!payload.refId) return;
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
-  try {
-    const batch = writeBatch(db);
-    const totalRef = doc(db, TOTALS_COLLECTION, counterId);
-    const itemRef = doc(db, ITEMS_COLLECTION, itemDocId);
+  const totalRef = doc(db, TOTALS_COLLECTION, counterId);
+  const itemRef = doc(db, ITEMS_COLLECTION, itemDocId);
 
-    batch.set(
+  try {
+    // Update-first keeps existing item title immutable in Firestore rules.
+    const updateBatch = writeBatch(db);
+    updateBatch.set(
       totalRef,
       {
         count: increment(1),
@@ -129,22 +130,39 @@ async function commitIncrement(
       },
       { merge: true },
     );
-
-    batch.set(
-      itemRef,
-      {
-        kind: payload.kind,
-        metric: payload.metric,
-        refId: payload.refId,
-        title: payload.title,
-        count: increment(1),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true },
-    );
-
-    await batch.commit();
+    updateBatch.update(itemRef, {
+      count: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    await updateBatch.commit();
   } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (code === 'not-found') {
+      try {
+        const createBatch = writeBatch(db);
+        createBatch.set(
+          totalRef,
+          {
+            count: increment(1),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true },
+        );
+        createBatch.set(itemRef, {
+          kind: payload.kind,
+          metric: payload.metric,
+          refId: payload.refId,
+          title: payload.title,
+          count: 1,
+          updatedAt: serverTimestamp(),
+        });
+        await createBatch.commit();
+        return;
+      } catch (createError) {
+        console.warn('[analytics] failed to create event:', counterId, itemDocId, createError);
+        return;
+      }
+    }
     // Analytics must never interrupt playback or downloads.
     console.warn('[analytics] failed to record event:', counterId, itemDocId, error);
   }

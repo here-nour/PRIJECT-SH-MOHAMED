@@ -2,19 +2,23 @@ import { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { SettingsProvider } from './context/SettingsContext';
-import { PlayerProvider } from './context/PlayerContext';
+import { PlayerProvider, usePlayer } from './context/PlayerContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { FavoritesProvider } from './context/FavoritesContext';
-import { QuranAudioProvider } from './context/QuranAudioContext';
-import { QURAN_PLAYLIST_SERIES_ID } from './config/defaults';
+import { QuranAudioProvider, useQuranAudio } from './context/QuranAudioContext';
+import { QURAN_PLAYLIST_SERIES_ID, QURAN_UNDER_REVISION } from './config/defaults';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PublicLayout } from './components/PublicLayout';
-import { PersistentPlayer } from './components/PersistentPlayer';
-import { QuranMiniPlayer } from './components/QuranMiniPlayer';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { HomePage } from './pages/HomePage';
 
-// Lazy-load secondary pages and admin dashboard so first load stays light on mobile
+// Lazy-load pages, players, and admin dashboard so initial mobile/desktop load stays lean
+const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
+const PersistentPlayer = lazy(() =>
+  import('./components/PersistentPlayer').then((m) => ({ default: m.PersistentPlayer })),
+);
+const QuranMiniPlayer = lazy(() =>
+  import('./components/QuranMiniPlayer').then((m) => ({ default: m.QuranMiniPlayer })),
+);
 const QuranPage = lazy(() => import('./pages/QuranPage').then((m) => ({ default: m.QuranPage })));
 const CategoryArchivePage = lazy(() =>
   import('./pages/CategoryArchivePage').then((m) => ({ default: m.CategoryArchivePage })),
@@ -37,6 +41,9 @@ const AdhkarPage = lazy(() => import('./pages/AdhkarPage').then((m) => ({ defaul
 const ShortsPage = lazy(() => import('./pages/ShortsPage').then((m) => ({ default: m.ShortsPage })));
 const TahajjudPage = lazy(() =>
   import('./pages/TahajjudPage').then((m) => ({ default: m.TahajjudPage })),
+);
+const PrivacyPage = lazy(() =>
+  import('./pages/PrivacyPage').then((m) => ({ default: m.PrivacyPage })),
 );
 
 const AdminLayout = lazy(() =>
@@ -87,22 +94,32 @@ function ScrollToTop() {
   return null;
 }
 
+function ActivePlayers() {
+  const { track } = usePlayer();
+  const { currentSurah } = useQuranAudio();
+
+  return (
+    <Suspense fallback={null}>
+      {track && <PersistentPlayer />}
+      {!QURAN_UNDER_REVISION && currentSurah && <QuranMiniPlayer />}
+    </Suspense>
+  );
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider>
-        <AuthProvider>
-          <SettingsProvider>
-            <FavoritesProvider>
-              <PlayerProvider>
-                <QuranAudioProvider>
-                <BrowserRouter>
-                <ScrollToTop />
-                <OfflineIndicator />
-                <PersistentPlayer />
-                <QuranMiniPlayer />
-                <Suspense fallback={<RouteLoadingFallback />}>
-                <Routes>
+        <SettingsProvider>
+          <FavoritesProvider>
+            <PlayerProvider>
+              <QuranAudioProvider>
+              <BrowserRouter>
+              <ScrollToTop />
+              <OfflineIndicator />
+              <ActivePlayers />
+              <Suspense fallback={<RouteLoadingFallback />}>
+              <Routes>
               {/* Public Website Routes */}
               <Route
                 path="/"
@@ -210,54 +227,74 @@ export default function App() {
                   </PublicLayout>
                 }
               />
+              <Route
+                path="/privacy"
+                element={
+                  <PublicLayout>
+                    <PrivacyPage />
+                  </PublicLayout>
+                }
+              />
 
               {/* Protected Admin Dashboard Routes */}
               <Route
                 path="/admin"
                 element={
-                  <AdminLayout>
-                    <AdminOverview />
-                  </AdminLayout>
+                  <AuthProvider>
+                    <AdminLayout>
+                      <AdminOverview />
+                    </AdminLayout>
+                  </AuthProvider>
                 }
               />
               <Route
                 path="/admin/analytics"
                 element={
-                  <AdminLayout>
-                    <AdminAnalytics />
-                  </AdminLayout>
+                  <AuthProvider>
+                    <AdminLayout>
+                      <AdminAnalytics />
+                    </AdminLayout>
+                  </AuthProvider>
                 }
               />
               <Route
                 path="/admin/videos"
                 element={
-                  <AdminLayout>
-                    <AdminVideos />
-                  </AdminLayout>
+                  <AuthProvider>
+                    <AdminLayout>
+                      <AdminVideos />
+                    </AdminLayout>
+                  </AuthProvider>
                 }
               />
               <Route
                 path="/admin/series"
                 element={
-                  <AdminLayout>
-                    <AdminSeries />
-                  </AdminLayout>
+                  <AuthProvider>
+                    <AdminLayout>
+                      <AdminSeries />
+                    </AdminLayout>
+                  </AuthProvider>
                 }
               />
               <Route
                 path="/admin/questions"
                 element={
-                  <AdminLayout>
-                    <AdminQuestions />
-                  </AdminLayout>
+                  <AuthProvider>
+                    <AdminLayout>
+                      <AdminQuestions />
+                    </AdminLayout>
+                  </AuthProvider>
                 }
               />
               <Route
                 path="/admin/settings"
                 element={
-                  <AdminLayout>
-                    <AdminSettings />
-                  </AdminLayout>
+                  <AuthProvider>
+                    <AdminLayout>
+                      <AdminSettings />
+                    </AdminLayout>
+                  </AuthProvider>
                 }
               />
 
@@ -267,10 +304,9 @@ export default function App() {
               </Suspense>
               </BrowserRouter>
               </QuranAudioProvider>
-              </PlayerProvider>
-            </FavoritesProvider>
-          </SettingsProvider>
-        </AuthProvider>
+            </PlayerProvider>
+          </FavoritesProvider>
+        </SettingsProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );

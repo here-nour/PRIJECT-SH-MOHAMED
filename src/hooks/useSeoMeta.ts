@@ -8,6 +8,7 @@ interface SeoMetaOptions {
   title: string;
   description: string;
   noIndex?: boolean;
+  robots?: string;
   ogImage?: string;
   ogType?: 'website' | 'video.other' | 'article';
   canonicalPath?: string;
@@ -33,6 +34,7 @@ export function useSeoMeta({
   title,
   description,
   noIndex = false,
+  robots,
   ogImage,
   ogType = 'website',
   canonicalPath,
@@ -52,7 +54,11 @@ export function useSeoMeta({
     setMetaTag('meta[name="twitter:title"]', 'content', title);
     setMetaTag('meta[name="twitter:description"]', 'content', cleanDescription);
     setMetaTag('meta[name="twitter:image"]', 'content', resolvedImage);
-    setMetaTag('meta[name="robots"]', 'content', noIndex ? 'noindex, nofollow' : 'index, follow');
+    setMetaTag(
+      'meta[name="robots"]',
+      'content',
+      robots ?? (noIndex ? 'noindex, nofollow' : 'index, follow'),
+    );
 
     let canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!canonical) {
@@ -61,5 +67,5 @@ export function useSeoMeta({
       document.head.appendChild(canonical);
     }
     canonical.href = canonicalUrl;
-  }, [title, description, noIndex, ogImage, ogType, canonicalPath]);
+  }, [title, description, noIndex, robots, ogImage, ogType, canonicalPath]);
 }

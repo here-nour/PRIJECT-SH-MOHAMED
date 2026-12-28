@@ -22,7 +22,6 @@ import {
   PAUSE_TAHAJJUD_EVENT,
   PAUSE_VIDEO_EVENT,
 } from './QuranAudioContext';
-import { trackVideoPlay } from '../services/analyticsService';
 
 export interface PlayerTrack {
   appVideoId: string;
@@ -280,10 +279,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
               setIsBuffering(false);
               const active = trackRef.current;
               if (active) {
-                trackVideoPlay({
+                const payload = {
                   id: active.appVideoId || active.youtubeVideoId,
                   title: active.title,
-                });
+                };
+                void import('../services/analyticsService')
+                  .then((m) => m.trackVideoPlay(payload))
+                  .catch(() => undefined);
               }
               // Re-apply preferred speed when switching videos inside the same iframe
               try {

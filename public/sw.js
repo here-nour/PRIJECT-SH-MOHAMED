@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mohamedgazia-shell-v5';
+const CACHE_NAME = 'mohamedgazia-shell-v6';
 
 const APP_SHELL_ASSETS = [
   '/manifest.json',
@@ -71,8 +71,10 @@ self.addEventListener('fetch', (event) => {
   // Never intercept API endpoints, SEO endpoints, or admin routes
   if (
     url.origin === self.location.origin &&
-    (url.pathname.startsWith('/api/') ||
-      url.pathname.startsWith('/admin') ||
+    (url.pathname === '/api' ||
+      url.pathname.startsWith('/api/') ||
+      url.pathname === '/admin' ||
+      url.pathname.startsWith('/admin/') ||
       url.pathname === '/sitemap.xml' ||
       url.pathname === '/robots.txt' ||
       url.pathname === '/sw.js')
@@ -80,10 +82,36 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Keep HTML navigations strictly network-first so server-side SEO meta tags stay fresh
+  // Keep HTML navigations network-first so server-side SEO meta tags stay fresh,
+  // and cache the latest successful public HTML page under "/" as offline fallback.
   if (request.mode === 'navigate') {
+    const isSameOriginPublic =
+      url.origin === self.location.origin &&
+      url.pathname !== '/admin' &&
+      !url.pathname.startsWith('/admin/') &&
+      url.pathname !== '/api' &&
+      !url.pathname.startsWith('/api/');
+
     event.respondWith(
-      fetch(request).catch(() => caches.match('/')),
+      fetch(request)
+        .then((response) => {
+          const contentType = response?.headers?.get('content-type') || '';
+          if (
+            isSameOriginPublic &&
+            response &&
+            response.status === 200 &&
+            response.type === 'basic' &&
+            contentType.includes('text/html')
+          ) {
+            const clone = response.clone();
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put('/', clone))
+              .catch(() => undefined);
+          }
+          return response;
+        })
+        .catch(() => caches.match('/')),
     );
     return;
   }

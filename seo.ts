@@ -7,6 +7,11 @@ import {
   type FeedPlaylist,
   type FeedVideo,
 } from './youtube-scraper.ts';
+import {
+  QURAN_UNDER_REVISION,
+  QURAN_UNDER_REVISION_LABEL,
+  QURAN_UNDER_REVISION_MESSAGE,
+} from './src/config/defaults.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -222,7 +227,7 @@ export function resolveRouteSeo(pathname: string, lib: SeoLibrarySnapshot): Rout
       robots: 'noindex, follow',
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE,
-      noscriptHtml: `<main dir="rtl" lang="ar"><h1>المحفوظات</h1><p>تُحفظ قائمتك محليًا في المتصفح. تصفّح <a href="${SITE_URL}/lessons">دروس وخطب</a> أو <a href="${SITE_URL}/quran">القرآن الكريم</a>.</p></main>`,
+      noscriptHtml: `<main dir="rtl" lang="ar"><h1>المحفوظات</h1><p>تُحفظ قائمتك محليًا في المتصفح. تصفّح <a href="${SITE_URL}/lessons">دروس وخطب</a> أو <a href="${SITE_URL}/series">السلاسل العلمية</a>.</p></main>`,
     };
   }
 
@@ -268,29 +273,50 @@ export function resolveRouteSeo(pathname: string, lib: SeoLibrarySnapshot): Rout
 
   if (normalized === '/') {
     const navLinks = [
-      `<a href="${SITE_URL}/quran">القرآن الكريم (المصحف المرتل)</a>`,
+      ...(QURAN_UNDER_REVISION
+        ? []
+        : [`<a href="${SITE_URL}/quran">القرآن الكريم (المصحف المرتل)</a>`]),
       `<a href="${SITE_URL}/lessons">دروس وخطب</a>`,
       `<a href="${SITE_URL}/series">السلاسل العلمية</a>`,
     ];
     const recentLinks = Array.from(lib.videosById.values())
+      .filter((v) => !QURAN_UNDER_REVISION || v.seriesId !== QURAN_SERIES_ID)
       .sort((a, b) => b.publicationDate.localeCompare(a.publicationDate))
       .slice(0, 12)
       .map((v) => `<li><a href="${SITE_URL}/video/${escapeHtml(v.id)}">${escapeHtml(v.title)}</a></li>`)
       .join('');
+    const homeDesc = QURAN_UNDER_REVISION
+      ? 'المنصة الرسمية للشيخ محمد حامد جازية: الدروس والخطب والمحاضرات، والسلاسل العلمية المرتبة على منهج القرآن والسنة.'
+      : 'المنصة الرسمية للشيخ محمد حامد جازية: تلاوات المصحف المرتل، والدروس والخطب والمحاضرات، والسلاسل العلمية المرتبة على منهج القرآن والسنة.';
+    const homeNoscriptP = QURAN_UNDER_REVISION
+      ? 'المنصة العلمية الرسمية للشيخ محمد حامد جازية لتنظيم ونشر الدروس والخطب والمحاضرات والسلاسل العلمية.'
+      : 'المنصة العلمية الرسمية للشيخ محمد حامد جازية لتنظيم ونشر تلاوات المصحف المرتل والدروس والخطب والمحاضرات والسلاسل العلمية.';
     return {
       status: 200,
       title: `${SITE_NAME} — القرآن والسنة`,
-      description:
-        'المنصة الرسمية للشيخ محمد حامد جازية: تلاوات المصحف المرتل، والدروس والخطب والمحاضرات، والسلاسل العلمية المرتبة على منهج القرآن والسنة.',
+      description: homeDesc,
       canonicalUrl: `${SITE_URL}/`,
       robots: 'index, follow',
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE,
-      noscriptHtml: `<main dir="rtl" lang="ar"><h1>${SITE_NAME} — القرآن والسنة</h1><p>المنصة العلمية الرسمية للشيخ محمد حامد جازية لتنظيم ونشر تلاوات المصحف المرتل والدروس والخطب والمحاضرات والسلاسل العلمية.</p><nav>${navLinks.join(' | ')}</nav><h2>أحدث المواد</h2><ul>${recentLinks}</ul></main>`,
+      noscriptHtml: `<main dir="rtl" lang="ar"><h1>${SITE_NAME} — القرآن والسنة</h1><p>${homeNoscriptP}</p><nav>${navLinks.join(' | ')}</nav><h2>أحدث المواد</h2><ul>${recentLinks}</ul></main>`,
     };
   }
 
   if (normalized === '/quran') {
+    if (QURAN_UNDER_REVISION) {
+      return {
+        status: 200,
+        title: `القرآن الكريم (${QURAN_UNDER_REVISION_LABEL}) — ${SITE_NAME}`,
+        description: QURAN_UNDER_REVISION_MESSAGE,
+        canonicalUrl: `${SITE_URL}/quran`,
+        robots: 'noindex, follow',
+        ogType: 'website',
+        ogImage: DEFAULT_OG_IMAGE,
+        noscriptHtml: `<main dir="rtl" lang="ar"><h1>القرآن الكريم — ${escapeHtml(QURAN_UNDER_REVISION_LABEL)}</h1><p>${escapeHtml(QURAN_UNDER_REVISION_MESSAGE)}</p><nav><a href="${SITE_URL}/">الرئيسية</a> | <a href="${SITE_URL}/lessons">دروس وخطب</a> | <a href="${SITE_URL}/series">السلاسل العلمية</a> | <a href="${SITE_URL}/adhkar">الأذكار والسبحة</a></nav></main>`,
+      };
+    }
+
     return {
       status: 200,
       title: `القرآن الكريم (المصحف المرتل) — ${SITE_NAME}`,
@@ -345,7 +371,10 @@ export function resolveRouteSeo(pathname: string, lib: SeoLibrarySnapshot): Rout
   }
 
   if (normalized === '/series') {
-    const listHtml = lib.series
+    const visibleSeries = QURAN_UNDER_REVISION
+      ? lib.series.filter((s) => s.id !== QURAN_SERIES_ID)
+      : lib.series;
+    const listHtml = visibleSeries
       .map((s) => `<li><a href="${s.id === QURAN_SERIES_ID ? `${SITE_URL}/quran` : `${SITE_URL}/series/${escapeHtml(s.id)}`}">${escapeHtml(s.title)}</a> — ${escapeHtml(s.description)}</li>`)
       .join('');
     return {
@@ -367,8 +396,8 @@ export function resolveRouteSeo(pathname: string, lib: SeoLibrarySnapshot): Rout
         isPartOf: { '@id': `${SITE_URL}/#website` },
         mainEntity: {
           '@type': 'ItemList',
-          numberOfItems: lib.series.length,
-          itemListElement: lib.series.map((s, i) => ({
+          numberOfItems: visibleSeries.length,
+          itemListElement: visibleSeries.map((s, i) => ({
             '@type': 'ListItem',
             position: i + 1,
             url: s.id === QURAN_SERIES_ID ? `${SITE_URL}/quran` : `${SITE_URL}/series/${s.id}`,
@@ -381,16 +410,21 @@ export function resolveRouteSeo(pathname: string, lib: SeoLibrarySnapshot): Rout
   }
 
   if (normalized === '/search') {
+    const searchDesc = QURAN_UNDER_REVISION
+      ? 'ابحث في الدروس والخطب والمحاضرات والسلاسل العلمية للشيخ محمد حامد جازية.'
+      : 'ابحث في تلاوات القرآن الكريم والدروس والخطب والمحاضرات والسلاسل العلمية للشيخ محمد حامد جازية.';
+    const searchLinks = QURAN_UNDER_REVISION
+      ? `<a href="${SITE_URL}/lessons">دروس وخطب</a> أو <a href="${SITE_URL}/series">السلاسل العلمية</a>`
+      : `<a href="${SITE_URL}/quran">القرآن الكريم</a> أو <a href="${SITE_URL}/lessons">دروس وخطب</a> أو <a href="${SITE_URL}/series">السلاسل العلمية</a>`;
     return {
       status: 200,
       title: `البحث في المكتبة — ${SITE_NAME}`,
-      description:
-        'ابحث في تلاوات القرآن الكريم والدروس والخطب والمحاضرات والسلاسل العلمية للشيخ محمد حامد جازية.',
+      description: searchDesc,
       canonicalUrl: `${SITE_URL}/search`,
       robots: 'index, follow',
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE,
-      noscriptHtml: `<main dir="rtl" lang="ar"><h1>البحث في المكتبة العلمية</h1><p>تصفّح <a href="${SITE_URL}/quran">القرآن الكريم</a> أو <a href="${SITE_URL}/lessons">دروس وخطب</a> أو <a href="${SITE_URL}/series">السلاسل العلمية</a>.</p></main>`,
+      noscriptHtml: `<main dir="rtl" lang="ar"><h1>البحث في المكتبة العلمية</h1><p>تصفّح ${searchLinks}.</p></main>`,
     };
   }
 
@@ -408,6 +442,19 @@ export function resolveRouteSeo(pathname: string, lib: SeoLibrarySnapshot): Rout
     };
   }
 
+  if (normalized === '/privacy') {
+    return {
+      status: 200,
+      title: `سياسة الخصوصية — ${SITE_NAME}`,
+      description: `توضيح شفاف لما تحفظه ${SITE_NAME} محليًا في متصفحك وما ترسله إلى Firebase والخدمات الخارجية.`,
+      canonicalUrl: `${SITE_URL}/privacy`,
+      robots: 'index, follow',
+      ogType: 'website',
+      ogImage: DEFAULT_OG_IMAGE,
+      noscriptHtml: `<main dir="rtl" lang="ar"><h1>سياسة الخصوصية</h1><p>توضيح شفاف لما تحفظه ${SITE_NAME} محليًا في المتصفح وما ترسله إلى Firebase والخدمات الخارجية. لا تحتوي المنصة على إعلانات أو تتبّع إعلاني.</p></main>`,
+    };
+  }
+
   const seriesMatch = normalized.match(/^\/series\/([^/]+)$/);
   if (seriesMatch) {
     const sid = decodeURIComponent(seriesMatch[1]);
@@ -422,6 +469,18 @@ export function resolveRouteSeo(pathname: string, lib: SeoLibrarySnapshot): Rout
         ogType: 'website',
         ogImage: DEFAULT_OG_IMAGE,
         noscriptHtml: `<main dir="rtl" lang="ar"><h1>السلسلة غير موجودة</h1><p><a href="${SITE_URL}/series">العودة إلى السلاسل العلمية</a></p></main>`,
+      };
+    }
+    if (sid === QURAN_SERIES_ID && QURAN_UNDER_REVISION) {
+      return {
+        status: 200,
+        title: `القرآن الكريم (${QURAN_UNDER_REVISION_LABEL}) — ${SITE_NAME}`,
+        description: QURAN_UNDER_REVISION_MESSAGE,
+        canonicalUrl: `${SITE_URL}/quran`,
+        robots: 'noindex, follow',
+        ogType: 'website',
+        ogImage: DEFAULT_OG_IMAGE,
+        noscriptHtml: `<main dir="rtl" lang="ar"><h1>القرآن الكريم — ${escapeHtml(QURAN_UNDER_REVISION_LABEL)}</h1><p>${escapeHtml(QURAN_UNDER_REVISION_MESSAGE)}</p></main>`,
       };
     }
     const pageUrl = sid === QURAN_SERIES_ID ? `${SITE_URL}/quran` : `${SITE_URL}/series/${ser.id}`;
@@ -479,6 +538,18 @@ export function resolveRouteSeo(pathname: string, lib: SeoLibrarySnapshot): Rout
     }
     const pageUrl = `${SITE_URL}/video/${video.id}`;
     const thumb = `https://i.ytimg.com/vi/${video.youtubeVideoId}/hqdefault.jpg`;
+    if (video.seriesId === QURAN_SERIES_ID && QURAN_UNDER_REVISION) {
+      return {
+        status: 200,
+        title: `القرآن الكريم (${QURAN_UNDER_REVISION_LABEL}) — ${SITE_NAME}`,
+        description: QURAN_UNDER_REVISION_MESSAGE,
+        canonicalUrl: `${SITE_URL}/quran`,
+        robots: 'noindex, follow',
+        ogType: 'website',
+        ogImage: DEFAULT_OG_IMAGE,
+        noscriptHtml: `<main dir="rtl" lang="ar"><h1>القرآن الكريم — ${escapeHtml(QURAN_UNDER_REVISION_LABEL)}</h1><p>${escapeHtml(QURAN_UNDER_REVISION_MESSAGE)}</p></main>`,
+      };
+    }
     const contextLabel =
       video.seriesId === QURAN_SERIES_ID
         ? `تلاوة مرتلة من القرآن الكريم بصوت ${SHEIKH_NAME}`
@@ -555,6 +626,17 @@ export function injectSeoIntoHtml(template: string, seo: RouteSeoPayload): strin
   html = html.replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:title" content="${t}" />`);
   html = html.replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${d}" />`);
   html = html.replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${img}" />`);
+
+  if (QURAN_UNDER_REVISION) {
+    html = html.replace(
+      'الشيخ محمد حامد جازية, محمد جازية, القرآن والسنة, المصحف المرتل, دروس وخطب, خطب الجمعة, سلاسل علمية, محاضرات إسلامية',
+      'الشيخ محمد حامد جازية, محمد جازية, القرآن والسنة, دروس وخطب, خطب الجمعة, سلاسل علمية, محاضرات إسلامية',
+    );
+    html = html.replace(
+      'المنصة العلمية الرسمية لتنظيم ونشر تلاوات المصحف المرتل والدروس والخطب والمحاضرات والسلاسل العلمية للشيخ محمد حامد جازية.',
+      'المنصة العلمية الرسمية لتنظيم ونشر الدروس والخطب والمحاضرات والسلاسل العلمية للشيخ محمد حامد جازية.',
+    );
+  }
 
   if (seo.extraJsonLd) {
     const ldTag = `<script type="application/ld+json">${safeJsonLd(seo.extraJsonLd)}</script>\n  </head>`;

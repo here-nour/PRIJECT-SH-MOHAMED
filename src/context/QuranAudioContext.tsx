@@ -18,7 +18,6 @@ import {
 import { useSettings } from './SettingsContext';
 import { QURAN_UNDER_REVISION } from '../config/defaults';
 import { prefetchMushafAlignment } from '../lib/mushafAlignmentClient';
-import { trackSurahPlay } from '../services/analyticsService';
 
 export const PAUSE_QURAN_EVENT = 'mohamedgazia-pause-quran';
 export const PAUSE_VIDEO_EVENT = 'mohamedgazia-pause-video';
@@ -502,7 +501,9 @@ export function QuranAudioProvider({ children }: { children: ReactNode }) {
       audio
         .play()
         .then(() => {
-          trackSurahPlay(surah);
+          void import('../services/analyticsService')
+            .then((m) => m.trackSurahPlay(surah))
+            .catch(() => undefined);
         })
         .catch(() => {
           setIsPlaying(false);

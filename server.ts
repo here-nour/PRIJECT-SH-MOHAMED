@@ -21,9 +21,11 @@ import {
 } from './seo.ts';
 import { buildSitemapXml } from './sitemap.ts';
 import {
+  MushafAlignmentBusyError,
   checkMushafAlignRateLimit,
   getAlignedSurahTimings,
 } from './mushaf-align.ts';
+import { QURAN_UNDER_REVISION } from './src/config/defaults.ts';
 import {
   isValidRecitationVariant,
   type RecitationVariantId,
@@ -37,6 +39,15 @@ async function startServer() {
   app.set('trust proxy', 1);
   const port = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
+
+  if (isProd) {
+    app.use((_req, res, next) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      next();
+    });
+  }
 
   app.get('/robots.txt', (_req, res) => {
     res.type('text/plain; charset=utf-8');
@@ -143,6 +154,11 @@ async function startServer() {
   });
 
   app.get('/api/mushaf/timings/:surah', async (req, res) => {
+    if (QURAN_UNDER_REVISION) {
+      res.status(404).json({ error: 'Not found' });
+      return;
+    }
+
     const rawSurah = String(req.params.surah || '').trim();
     if (!/^\d{1,3}$/.test(rawSurah)) {
       res.status(400).json({ error: 'Invalid surah number' });
@@ -177,6 +193,11 @@ async function startServer() {
       res.setHeader('Cache-Control', 'public, max-age=86400');
       res.json(result);
     } catch (err) {
+      if (err instanceof MushafAlignmentBusyError) {
+        res.setHeader('Retry-After', '15');
+        res.status(503).json({ error: 'Alignment server busy, please try again shortly' });
+        return;
+      }
       const msg = err instanceof Error ? err.message : '';
       if (msg.includes('not available') || msg.includes('not found')) {
         res.status(404).json({ error: 'Surah audio unavailable' });

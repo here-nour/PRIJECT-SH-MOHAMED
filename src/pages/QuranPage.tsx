@@ -141,9 +141,13 @@ export function QuranPage() {
   const dlCancelRef = useRef(false);
 
   useSeoMeta({
-    title: `القرآن الكريم (المصحف المرتل) — ${settings.siteName}`,
-    description:
-      'استمع وحمّل القرآن الكريم كاملًا بصوت الشيخ محمد حامد جازية بجودة نقية مباشرة داخل المنصة بدون إعلانات، مع مؤقت النوم وحفظ السور المفضلة.',
+    title: QURAN_UNDER_REVISION
+      ? `القرآن الكريم (${QURAN_UNDER_REVISION_LABEL}) — ${settings.siteName}`
+      : `القرآن الكريم (المصحف المرتل) — ${settings.siteName}`,
+    description: QURAN_UNDER_REVISION
+      ? QURAN_UNDER_REVISION_MESSAGE
+      : 'استمع وحمّل القرآن الكريم كاملًا بصوت الشيخ محمد حامد جازية بجودة نقية مباشرة داخل المنصة بدون إعلانات، مع مؤقت النوم وحفظ السور المفضلة.',
+    robots: QURAN_UNDER_REVISION ? 'noindex, follow' : 'index, follow',
     canonicalPath: '/quran',
   });
 

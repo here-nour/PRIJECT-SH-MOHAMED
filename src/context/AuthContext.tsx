@@ -1,8 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import type { User } from 'firebase/auth';
 import { isAuthorizedAdminEmail } from '../config/admin';
-import { auth, googleProvider } from '../lib/firebase';
-import { checkIsRegisteredAdmin } from '../services/contentService';
 
 interface AuthContextValue {
   user: User | null;
@@ -25,42 +23,72 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
-      setUser(nextUser);
-      setAuthError(null);
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
 
-      if (!nextUser) {
-        setIsAdmin(false);
-        setCheckingAdmin(false);
-        setAuthReady(true);
-        return;
-      }
+    void Promise.all([
+      import('firebase/auth'),
+      import('../lib/firebase'),
+      import('../services/contentService'),
+    ])
+      .then(([{ onAuthStateChanged }, { auth }, { checkIsRegisteredAdmin }]) => {
+        if (!active) return;
+        unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+          if (!active) return;
+          setUser(nextUser);
+          setAuthError(null);
 
-      if (isAuthorizedAdminEmail(nextUser.email, nextUser.emailVerified)) {
-        setIsAdmin(true);
-        setCheckingAdmin(false);
-        setAuthReady(true);
-        return;
-      }
+          if (!nextUser) {
+            setIsAdmin(false);
+            setCheckingAdmin(false);
+            setAuthReady(true);
+            return;
+          }
 
-      setCheckingAdmin(true);
-      try {
-        const registered = await checkIsRegisteredAdmin(nextUser.uid);
-        setIsAdmin(Boolean(registered && nextUser.emailVerified));
-      } catch {
-        setIsAdmin(false);
-      } finally {
-        setCheckingAdmin(false);
-        setAuthReady(true);
-      }
-    });
+          if (isAuthorizedAdminEmail(nextUser.email, nextUser.emailVerified)) {
+            setIsAdmin(true);
+            setCheckingAdmin(false);
+            setAuthReady(true);
+            return;
+          }
 
-    return unsubscribe;
+          setCheckingAdmin(true);
+          try {
+            const registered = await checkIsRegisteredAdmin(nextUser.uid);
+            if (!active) return;
+            setIsAdmin(Boolean(registered && nextUser.emailVerified));
+          } catch {
+            if (!active) return;
+            setIsAdmin(false);
+          } finally {
+            if (active) {
+              setCheckingAdmin(false);
+              setAuthReady(true);
+            }
+          }
+        });
+      })
+      .catch(() => {
+        if (active) {
+          setIsAdmin(false);
+          setCheckingAdmin(false);
+          setAuthReady(true);
+        }
+      });
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }, []);
 
   const signInWithGoogle = async () => {
     setAuthError(null);
     try {
+      const [{ signInWithPopup }, { auth, googleProvider }] = await Promise.all([
+        import('firebase/auth'),
+        import('../lib/firebase'),
+      ]);
       await signInWithPopup(auth, googleProvider);
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
@@ -78,6 +106,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = async () => {
     setAuthError(null);
     try {
+      const [{ signOut }, { auth }] = await Promise.all([
+        import('firebase/auth'),
+        import('../lib/firebase'),
+      ]);
       await signOut(auth);
     } catch {
       setAuthError('تعذّر تسجيل الخروج حاليًا. يرجى المحاولة مرة أخرى.');

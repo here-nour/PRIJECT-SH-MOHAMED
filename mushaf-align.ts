@@ -84,8 +84,16 @@ export interface MushafAlignmentResult {
 
 const alignmentCache = new Map<string, MushafAlignmentResult>();
 const inFlightCache = new Map<string, Promise<MushafAlignmentResult>>();
+let activeHeavyAlignments = 0;
 const priorShareCache = new Map<number, { shares: number[]; source: 'reciter-prior' | 'tajweed-estimate' }>();
 const ayahTextCache = new Map<number, string[]>();
+
+export class MushafAlignmentBusyError extends Error {
+  constructor() {
+    super('Another acoustic alignment is already in progress');
+    this.name = 'MushafAlignmentBusyError';
+  }
+}
 
 const rateLimitBuckets = new Map<string, number[]>();
 export function checkMushafAlignRateLimit(clientKey: string): { allowed: boolean; retryAfterSec: number } {
@@ -995,9 +1003,11 @@ export async function getAlignedSurahTimings(
   const cached = alignmentCache.get(cacheKey);
   if (cached) return cached;
 
-  const existing = inFlightCache.get(cacheKey);
-  if (existing) return existing;
+  if (activeHeavyAlignments >= 1 || inFlightCache.size >= 1) {
+    throw new MushafAlignmentBusyError();
+  }
 
+  activeHeavyAlignments += 1;
   const task = (async (): Promise<MushafAlignmentResult> => {
     let tempFile: string | null = null;
     try {
@@ -1018,6 +1028,7 @@ export async function getAlignedSurahTimings(
       alignmentCache.set(cacheKey, result);
       return result;
     } finally {
+      activeHeavyAlignments = Math.max(0, activeHeavyAlignments - 1);
       if (tempFile) {
         try {
           if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);

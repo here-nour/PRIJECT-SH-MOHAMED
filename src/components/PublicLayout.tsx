@@ -884,12 +884,20 @@ export function PublicLayout({ children }: { children: ReactNode }) {
                 />
               </a>
             </p>
-            <Link
-              to="/admin"
-              className="transition-colors hover:text-[#FCF1E5] sm:justify-self-end"
-            >
-              إدارة المنصة
-            </Link>
+            <div className="flex flex-wrap items-center justify-center gap-4 sm:justify-self-end">
+              <Link
+                to="/privacy"
+                className="transition-colors hover:text-[#FCF1E5]"
+              >
+                سياسة الخصوصية
+              </Link>
+              <Link
+                to="/admin"
+                className="transition-colors hover:text-[#FCF1E5]"
+              >
+                إدارة المنصة
+              </Link>
+            </div>
           </div>
         </div>
       </footer>

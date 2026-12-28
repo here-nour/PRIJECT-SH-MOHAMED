@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { DEFAULT_SITE_SETTINGS } from '../config/defaults';
-import { fetchSiteSettings } from '../services/contentService';
 import type { SiteSettings } from '../types/content';
 
 interface SettingsContextValue {
@@ -17,6 +16,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   const refreshSettings = useCallback(async () => {
     try {
+      const { fetchSiteSettings } = await import('../services/contentService');
       const data = await fetchSiteSettings();
       setSettings(data);
     } catch {

@@ -1,9 +1,34 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaV3Provider, type AppCheck } from 'firebase/app-check';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore, initializeFirestore, type Firestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+
+function createAppCheck(): AppCheck | null {
+  if (typeof window === 'undefined') return null;
+  const envKey =
+    (import.meta.env?.VITE_FIREBASE_APP_CHECK_SITE_KEY as string | undefined) ||
+    (import.meta.env?.VITE_RECAPTCHA_SITE_KEY as string | undefined) ||
+    '';
+  const configKey =
+    (firebaseConfig as { recaptchaSiteKey?: string }).recaptchaSiteKey || '';
+  const siteKey = (envKey || configKey).trim();
+  if (!siteKey) return null;
+
+  try {
+    return initializeAppCheck(app, {
+      provider: new ReCaptchaV3Provider(siteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+  } catch (error) {
+    console.warn('Firebase App Check skipped:', error);
+    return null;
+  }
+}
+
+export const appCheck = createAppCheck();
 
 function createFirestore(): Firestore {
   try {
