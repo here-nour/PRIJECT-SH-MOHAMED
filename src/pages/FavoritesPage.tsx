@@ -170,14 +170,16 @@ export function FavoritesPage() {
             actionTo="/lessons"
             showSocialHint={false}
           />
-          <div className="mt-4 flex justify-center">
-            <Link
-              to="/quran"
-              className="text-sm font-semibold text-[#234334] hover:text-[#935649] hover:underline"
-            >
-              أو استمع إلى تلاوات القرآن الكريم
-            </Link>
-          </div>
+          {!QURAN_UNDER_REVISION && (
+            <div className="mt-4 flex justify-center">
+              <Link
+                to="/quran"
+                className="text-sm font-semibold text-[#234334] hover:text-[#935649] hover:underline"
+              >
+                أو استمع إلى تلاوات القرآن الكريم
+              </Link>
+            </div>
+          )}
         </div>
       ) : (
         <>

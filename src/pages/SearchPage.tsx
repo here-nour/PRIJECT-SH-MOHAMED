@@ -166,7 +166,9 @@ export function SearchPage() {
           البحث في المكتبة العلمية
         </h1>
         <p className="mt-2 max-w-2xl text-sm text-[#526058] sm:mt-3 sm:text-base">
-          ابحث في الـ 114 سورة صوتية أو في الدروس والخطب والمحاضرات والسلاسل العلمية.
+          {QURAN_UNDER_REVISION
+            ? 'ابحث في الدروس والخطب والمحاضرات والسلاسل العلمية.'
+            : 'ابحث في الـ 114 سورة صوتية أو في الدروس والخطب والمحاضرات والسلاسل العلمية.'}
         </p>
 
         <div className="mt-6 flex flex-col gap-3 sm:mt-8 sm:gap-4 lg:flex-row lg:items-center">
@@ -181,7 +183,11 @@ export function SearchPage() {
                 setVisibleCount(PAGE_SIZE);
                 updateParams(val, scope);
               }}
-              placeholder="اكتب اسم سورة أو كلمة البحث..."
+              placeholder={
+                QURAN_UNDER_REVISION
+                  ? 'اكتب كلمة البحث...'
+                  : 'اكتب اسم سورة أو كلمة البحث...'
+              }
               aria-label="كلمة البحث"
               autoFocus
               className="h-12 w-full rounded-xl border border-[#D4CCC0] bg-white pl-4 pr-12 text-base text-[#171C19] placeholder:text-[#717D76] transition-colors focus:border-[#355442] focus:outline-none"
